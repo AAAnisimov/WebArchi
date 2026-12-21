@@ -1,0 +1,315 @@
+# Развёртывание и эксплуатация WebArchi
+
+Руководство описывает развёртывание WebArchi в Docker Compose, подключение внешнего PostgreSQL,
+настройку reverse proxy/TLS, горизонтальное масштабирование, обновление, резервное копирование и
+базовую диагностику. Примеры используют заполнители `<host>`, `<db>`, `<user>`, `<password>` —
+замените их на значения вашего окружения.
+
+## 1. Что входит в поставку
+
+```
+backend/                       Spring Boot 3.4 (Java 21), REST + WebSocket, Flyway, JdbcTemplate
+frontend/                      React 18 + TypeScript + Vite, SVG-редактор диаграмм
+Dockerfile                     многостадийная сборка: frontend → backend → JRE-образ
+docker-compose.yml             приложение + встроенный PostgreSQL 16
+docker-compose.external-db.yml оверлей для внешнего PostgreSQL
+docker-compose.scale.yml       второй экземпляр приложения на общей БД
+.env.example                   пример переменных окружения
+scripts/                       e2e-сценарии (REST/WebSocket и проверка масштабирования)
+docs/                          документация
+```
+
+Требования:
+
+- Docker 24+ с плагином `docker compose`;
+- PostgreSQL 16+ (встроенный сервис использует `postgres:16-alpine`; внешний PostgreSQL 17 также
+  поддерживается и проверялся);
+- для production — домен и reverse proxy с TLS (nginx/Caddy и т.п.);
+- 2 ГБ RAM и 1 ГБ диска для небольшой инсталляции; для больших моделей и изображений — больше.
+
+Приложение слушает HTTP на порту `8080` внутри контейнера. Наружу публикуется только reverse
+proxy; база данных не должна быть доступна из интернета.
+
+## 2. Быстрый старт (встроенный PostgreSQL)
+
+```bash
+git clone <repo-url> webarchi
+cd webarchi
+cp .env.example .env
+# Отредактируйте .env: обязательно задайте свои JWT_SECRET и POSTGRES_PASSWORD
+docker compose up -d --build
+```
+
+Проверка:
+
+```bash
+docker compose ps
+docker compose logs -f app
+curl -fsS http://127.0.0.1:8080/actuator/health
+```
+
+Откройте `http://localhost:8080` (или адрес из `APP_PORT`), зарегистрируйте первого
+пользователя — он станет владельцем проектов. Данные встроенной БД хранятся в Docker-томе
+`webarchi-pgdata`.
+
+Остановка:
+
+```bash
+docker compose down          # данные в томе сохраняются
+docker compose down -v       # удалить контейнеры и данные PostgreSQL
+```
+
+## 3. Подключение внешнего PostgreSQL
+
+1. Создайте базу, роль и схему (например, `webarchi`). Пользователь должен иметь право
+   подключаться к БД и создавать таблицы в схеме — Flyway применяет миграции при старте:
+
+```sql
+CREATE ROLE webarchi LOGIN PASSWORD '<password>';
+CREATE DATABASE webarchi OWNER webarchi;
+\c webarchi
+CREATE SCHEMA IF NOT EXISTS webarchi AUTHORIZATION webarchi;
+```
+
+2. Укажите параметры в `.env`:
+
+```dotenv
+SPRING_DATASOURCE_URL=jdbc:postgresql://<host>:5432/<db>?currentSchema=webarchi
+SPRING_DATASOURCE_USERNAME=webarchi
+SPRING_DATASOURCE_PASSWORD=<password>
+JWT_SECRET=<минимум 32 случайных символа>
+```
+
+3. Запустите приложение с оверлеем, отключающим встроенный `db`:
+
+```bash
+docker compose -f docker-compose.yml -f docker-compose.external-db.yml up -d --build
+```
+
+Альтернатива: добавьте в `.env` строку
+
+```dotenv
+COMPOSE_FILE=docker-compose.yml:docker-compose.external-db.yml
+```
+
+после чего обычный `docker compose up -d` будет использовать внешнюю БД. Путь к БД и схему
+можно изменить в `SPRING_DATASOURCE_URL`; миграции Flyway работают в схеме, указанной в
+`currentSchema`.
+
+## 4. Переменные окружения
+
+Файл `.env` не должен попадать в git (он уже исключён `.gitignore`). Основные переменные:
+
+| Переменная | По умолчанию | Назначение |
+|---|---|---|
+| `APP_PORT` | `8080` | Порт приложения на хосте |
+| `APP2_PORT` | `8081` | Порт второго экземпляра (оверлей `scale`) |
+| `POSTGRES_DB` | `webarchi` | Имя БД встроенного PostgreSQL |
+| `POSTGRES_USER` | `webarchi` | Пользователь встроенного PostgreSQL |
+| `POSTGRES_PASSWORD` | `webarchi` | Пароль встроенного PostgreSQL; обязательно смените |
+| `SPRING_DATASOURCE_URL` | `jdbc:postgresql://db:5432/webarchi` | JDBC URL; для внешней БД содержит `?currentSchema=...` |
+| `SPRING_DATASOURCE_USERNAME` | `webarchi` | Пользователь БД |
+| `SPRING_DATASOURCE_PASSWORD` | `webarchi` | Пароль БД |
+| `JWT_SECRET` | dev-значение | Ключ подписи JWT; задайте случайную строку не короче 32 символов |
+| `JWT_EXPIRY_HOURS` | `168` | Срок жизни JWT, часы |
+| `APP_CLUSTER_ENABLED` | `false` | Синхронизация нескольких экземпляров через PostgreSQL `LISTEN/NOTIFY` |
+| `LOGIN_MAX_FAILURES` | `10` | Неудачных попыток входа до блокировки |
+| `LOGIN_WINDOW_MINUTES` | `5` | Окно подсчёта попыток входа |
+| `OPS_RETENTION_ENABLED` | `true` | Автоочистка журнала `model_ops` |
+| `OPS_MAX_AGE_DAYS` | `180` | Максимальный возраст записей `model_ops` |
+| `OPS_MAX_OPS_PER_PROJECT` | `2000` | Максимум записей `model_ops` на проект |
+| `DB_POOL_SIZE` | `10` | Размер пула HikariCP (читается приложением) |
+| `PORT` | `8080` | Внутренний порт приложения (задаётся в compose) |
+| `COMPOSE_FILE` | — | Необязательно: список compose-файлов через `:` |
+
+## 5. Reverse proxy, TLS и WebSocket
+
+Приложение не содержит встроенного TLS. В production ставьте перед ним nginx, Caddy или другой
+reverse proxy. Пример для nginx:
+
+```nginx
+map $http_upgrade $connection_upgrade {
+    default upgrade;
+    ''      close;
+}
+
+upstream webarchi_backend {
+    # Для нескольких экземпляров:
+    # ip_hash;
+    server 127.0.0.1:8080;
+    # server 127.0.0.1:8081;
+}
+
+server {
+    listen 443 ssl http2;
+    server_name archi.example.com;
+
+    ssl_certificate     /etc/letsencrypt/live/archi.example.com/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/archi.example.com/privkey.pem;
+
+    client_max_body_size 25m; # импорт .archimate/zip с изображениями
+
+    location /ws/ {
+        proxy_pass http://webarchi_backend;
+        proxy_http_version 1.1;
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection $connection_upgrade;
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_read_timeout 3600s;
+    }
+
+    location / {
+        proxy_pass http://webarchi_backend;
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+    }
+}
+```
+
+Важно:
+
+- WebSocket-аутентификация передаёт JWT в query-параметре URL. **Не логируйте query string**
+  на reverse proxy (в стандартном `$request_uri` токен попадёт в лог); используйте формат
+  access-log только с `$uri` или маскируйте параметры.
+- Заголовки `Upgrade` и `Connection` обязательны для `/ws/`.
+- Увеличьте `client_max_body_size` с учётом импорта моделей с изображениями (в приложении
+  импорт zip ограничен 12 МБ; запас 20–25 МБ удобен).
+- `index.html` отдаётся с `Cache-Control: no-cache, no-store, must-revalidate`, а
+  ассеты Vite имеют хешированные имена — после деплоя пользователю достаточно обновить
+  страницу, данные не кэшируются.
+
+## 6. Несколько экземпляров приложения
+
+Для горизонтального масштабирования:
+
+```bash
+docker compose -f docker-compose.yml -f docker-compose.scale.yml up -d --build
+```
+
+- поднимаются `app` (8080) и `app2` (8081), оба с `APP_CLUSTER_ENABLED=true`;
+- экземпляры работают с одной БД и синхронизируют комнаты, presence, батчи, импорт модели,
+  переименование/удаление проекта через PostgreSQL `LISTEN/NOTIFY`;
+- REST-запросы можно распределять между экземплярами, но **WebSocket-сессии привязаны к
+  экземпляру**, поэтому reverse proxy должен использовать sticky sessions (например,
+  `ip_hash` или cookie) либо направлять клиента на один узел;
+- крупные батчи (> ~8 КБ) передаются между экземплярами как сигнал `reload`, после чего
+  остальные экземпляры перечитывают модель из БД — это штатное поведение;
+- для внешней БД и масштабирования:
+
+```bash
+docker compose -f docker-compose.yml -f docker-compose.external-db.yml -f docker-compose.scale.yml up -d --build
+```
+
+## 7. Миграции и обновление
+
+Flyway применяет миграции автоматически при старте приложения. В репозитории миграции
+`V1`–`V7`; актуальная схема включает нормализованные таблицы модели (`project_*`), журнал
+операций `model_ops`, аудит `audit_log` и per-user состояние редактора `user_editor_state`.
+Миграции выполняются в транзакции и не требуют ручного запуска.
+
+Порядок обновления:
+
+1. Сделайте резервную копию БД (см. раздел 8).
+2. Получите новую версию кода/образа.
+3. Для локальной сборки:
+
+```bash
+docker compose build --pull
+docker compose up -d
+```
+
+   Для внешней БД/масштабирования используйте те же `-f`-оверлеи, что и при запуске.
+4. Проверьте `docker compose ps`, `docker compose logs -f app` и
+   `curl -fsS http://127.0.0.1:8080/actuator/health`.
+5. Убедитесь, что миграции применились (в логах Flyway: `Successfully applied ...`).
+
+Не редактируйте уже применённые файлы миграций: Flyway проверяет контрольные суммы. Для
+отката используйте резервную копию БД и предыдущий образ.
+
+## 8. Резервное копирование и восстановление
+
+Резервируется вся база: пользователи, проекты, участники, модель, история операций, аудит и
+пользовательские состояния редактора.
+
+Для встроенной БД:
+
+```bash
+# остановите запись на время дампа либо делайте дамп в согласованном режиме
+docker compose exec -T db pg_dump -U webarchi -d webarchi -Fc > webarchi-$(date +%F).dump
+```
+
+Для внешней БД:
+
+```bash
+pg_dump -h <host> -p 5432 -U <user> -d <db> -Fc -f webarchi-$(date +%F).dump
+```
+
+Восстановление (в пустую БД; приложение на время восстановления остановите):
+
+```bash
+docker compose stop app
+# встроенная БД:
+docker compose exec -T db dropdb -U webarchi --if-exists webarchi
+docker compose exec -T db createdb -U webarchi webarchi
+docker compose exec -T db pg_restore -U webarchi -d webarchi < webarchi-YYYY-MM-DD.dump
+docker compose start app
+```
+
+Для внешней БД используйте `dropdb`/`createdb`/`pg_restore` с параметрами подключения.
+Проверьте восстановление на тестовой копии перед production-обновлением.
+
+## 9. Безопасность
+
+- Обязательно смените `JWT_SECRET` (случайная строка ≥ 32 символов) и пароли БД.
+- Не коммитьте `.env`; ограничьте права на файл (`chmod 600 .env`).
+- Публикуйте только reverse proxy с TLS; PostgreSQL держите во внутренней сети, не открывайте
+  порт 5432 наружу.
+- Не логируйте query string WebSocket (там передаётся JWT).
+- Ограничьте доступ к Docker-сокету и хосту; делайте резервные копии перед обновлениями.
+- Встроенные ограничения: rate limiting входа (10 ошибок / 5 минут), JWT-аутентификация,
+  отзыв токенов при смене пароля, роли `OWNER/EDITOR/VIEWER`, аудит действий владельца.
+- Используйте отдельного пользователя PostgreSQL с минимально необходимыми правами на схему
+  приложения.
+
+## 10. Диагностика
+
+| Симптом | Что проверить |
+|---|---|
+| Контейнер `app` перезапускается | `docker compose logs app`; доступность БД, корректность `SPRING_DATASOURCE_*`, `JWT_SECRET`, применение миграций |
+| `/actuator/health` не `UP` | Логи приложения; подключение к БД; свободное место; для внешней БД — сеть/фаервол и права схемы |
+| 502/ошибка WebSocket через proxy | Заголовки `Upgrade`/`Connection`, путь `/ws/`, таймауты, sticky sessions для нескольких экземпляров |
+| 413 при импорте модели | Увеличьте `client_max_body_size` на reverse proxy |
+| 401/403 | Истёк JWT, пользователь не участник проекта, недостаточно прав роли |
+| 429 при входе | Сработал rate limiter; подождите окно `LOGIN_WINDOW_MINUTES` |
+| После деплоя видна старая версия интерфейса | Обновите страницу; проверьте, что контейнер пересоздан, а reverse proxy не кэширует `index.html` |
+| Растёт размер БД | Проверьте `model_ops`, `audit_log`, `project_images`; настройте `OPS_MAX_AGE_DAYS`/`OPS_MAX_OPS_PER_PROJECT`, при необходимости очистите историю через владельца проекта |
+
+## 11. Локальная разработка и проверки
+
+```bash
+# фронтенд с Vite (проксирует /api и /ws на localhost:8080)
+cd frontend
+npm install
+npm run dev
+
+# сборка фронтенда
+npm run build
+
+# бэкенд-тесты через Docker
+docker run --rm -v "$PWD/backend":/app -v "$HOME/.m2":/root/.m2 -w /app \
+  maven:3.9-eclipse-temurin-21 mvn -B test
+```
+
+При запущенном стеке доступны e2e-проверки:
+
+```bash
+node scripts/e2e-collab.mjs   # REST + WebSocket, один экземпляр
+node scripts/e2e-scale.mjs    # синхронизация двух экземпляров (8080 и 8081)
+```
+
+Дополнительные UI-сценарии Playwright находятся в локальном каталоге `.e2e/` (исключён из git).
+Они требуют отдельного браузера и запускаются против тестового стенда; production-данные для
+них не используются.

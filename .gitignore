@@ -1,0 +1,29 @@
+# dependencies & build output
+node_modules/
+dist/
+target/
+.npm-cache/
+*.tsbuildinfo
+
+# env & IDE
+.env
+.env.*
+!.env.example
+.idea/
+.vscode/
+*.iml
+.DS_Store
+Thumbs.db
+
+# logs & local data
+*.log
+*.dump
+*.bak
+
+# local e2e tooling & docker CLI config
+.e2e/
+.docker/
+
+# local reference copies of Archi distribution/source used to validate .archimate files
+.archi-ref/
+.archi-src/

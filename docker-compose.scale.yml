@@ -1,0 +1,32 @@
+# Two application instances sharing the same PostgreSQL database.
+# Usage: docker compose -f docker-compose.yml -f docker-compose.scale.yml up -d --build
+# Cross-instance sync is enabled via APP_CLUSTER_ENABLED (PostgreSQL LISTEN/NOTIFY).
+services:
+  app:
+    environment:
+      APP_CLUSTER_ENABLED: "true"
+
+  app2:
+    image: webarchi-app:latest
+    container_name: webarchi-app2
+    depends_on:
+      db:
+        condition: service_healthy
+        required: false
+    environment:
+      PORT: 8080
+      APP_CLUSTER_ENABLED: "true"
+      SPRING_DATASOURCE_URL: ${SPRING_DATASOURCE_URL:-jdbc:postgresql://db:5432/${POSTGRES_DB:-webarchi}}
+      SPRING_DATASOURCE_USERNAME: ${SPRING_DATASOURCE_USERNAME:-${POSTGRES_USER:-webarchi}}
+      SPRING_DATASOURCE_PASSWORD: ${SPRING_DATASOURCE_PASSWORD:-${POSTGRES_PASSWORD:-webarchi}}
+      JWT_SECRET: ${JWT_SECRET:-change-me-in-production-please-0123456789abcdef}
+      JWT_EXPIRY_HOURS: ${JWT_EXPIRY_HOURS:-168}
+    ports:
+      - "${APP2_PORT:-8081}:8080"
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8080/actuator/health | grep -q UP"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 30s

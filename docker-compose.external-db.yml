@@ -1,0 +1,12 @@
+# External PostgreSQL mode: disables the bundled `db` service and makes the app use
+# SPRING_DATASOURCE_URL / SPRING_DATASOURCE_USERNAME / SPRING_DATASOURCE_PASSWORD from .env.
+# Usage: docker compose -f docker-compose.yml -f docker-compose.external-db.yml up -d
+services:
+  db:
+    profiles: ["local-db"]
+
+  app:
+    depends_on:
+      db:
+        condition: service_healthy
+        required: false

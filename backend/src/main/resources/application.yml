@@ -1,0 +1,48 @@
+spring:
+  application:
+    name: webarchi
+  datasource:
+    url: ${SPRING_DATASOURCE_URL:jdbc:postgresql://localhost:5432/webarchi}
+    username: ${SPRING_DATASOURCE_USERNAME:webarchi}
+    password: ${SPRING_DATASOURCE_PASSWORD:webarchi}
+    hikari:
+      maximum-pool-size: ${DB_POOL_SIZE:10}
+  flyway:
+    enabled: true
+    locations: classpath:db/migration
+  jackson:
+    default-property-inclusion: non_null
+  servlet:
+    encoding:
+      charset: UTF-8
+      force: true
+
+server:
+  port: ${PORT:8080}
+  error:
+    include-message: always
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health
+
+app:
+  jwt-secret: ${JWT_SECRET:dev-only-secret-change-me-in-production-0123456789}
+  jwt-expiry-hours: ${JWT_EXPIRY_HOURS:168}
+  cluster:
+    # Enable cross-instance sync via PostgreSQL LISTEN/NOTIFY when running several app instances
+    enabled: ${APP_CLUSTER_ENABLED:false}
+  login-rate-limit:
+    max-failures: ${LOGIN_MAX_FAILURES:10}
+    window-minutes: ${LOGIN_WINDOW_MINUTES:5}
+  ops-retention:
+    enabled: ${OPS_RETENTION_ENABLED:true}
+    max-age-days: ${OPS_MAX_AGE_DAYS:180}
+    max-ops-per-project: ${OPS_MAX_OPS_PER_PROJECT:2000}
+
+logging:
+  level:
+    root: INFO
+    com.webarchi: INFO
