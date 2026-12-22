@@ -12,6 +12,8 @@ import { api, getToken } from '../api';
 import { useAuth } from '../auth';
 import { ChangePasswordModal } from '../components/ChangePasswordModal';
 import { ConnectionTypeModal } from '../editor/ConnectionTypeModal';
+import { CreateElementDiagramModal } from '../editor/CreateElementDiagramModal';
+import { CreateElementModal } from '../editor/CreateElementModal';
 import { DeleteConnectionModal } from '../editor/DeleteConnectionModal';
 import { AuditModal } from '../editor/AuditModal';
 import { ValidationModal } from '../editor/ValidationModal';
@@ -31,6 +33,8 @@ import {
   addExistingElementToView,
   createC4View,
   createElement,
+  createElementDiagram,
+  createElementInModel,
   createRelationship,
   createFolder,
   createGroup,
@@ -113,6 +117,9 @@ export function EditorPage() {
   const [showPassword, setShowPassword] = useState(false);
   const [showAudit, setShowAudit] = useState(false);
   const [showValidation, setShowValidation] = useState(false);
+  const [showCreateElement, setShowCreateElement] = useState(false);
+  const [createElementFolderId, setCreateElementFolderId] = useState<string | null>(null);
+  const [elementDiagramTargetId, setElementDiagramTargetId] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
   const [importing, setImporting] = useState(false);
   const [exporting, setExporting] = useState(false);
@@ -461,6 +468,61 @@ export function EditorPage() {
       notify(
         `C4-представление создано: объектов ${result.nodeCount}, связей ${result.edgeCount}`,
       );
+    }
+  };
+
+  const handleOpenCreateElement = () => {
+    setCreateElementFolderId(treeSelection?.kind === 'folder' ? treeSelection.id : null);
+    setShowCreateElement(true);
+  };
+
+  const handleCreateElement = (type: string, name: string, folderId?: string) => {
+    if (!store) return;
+    const result = createElementInModel(model, type, name, folderId ?? null);
+    if (store.submit(result.primitives, 'Создан элемент')) {
+      setShowCreateElement(false);
+      setExplorerTab('elements');
+      setTreeSelection({ kind: 'element', id: result.elementId });
+      setSelection([]);
+      notify(`Создан элемент «${name}»`);
+    }
+  };
+
+  const handleRenameElement = (elementId: string, name: string) => {
+    if (!store) return;
+    store.submit([{ op: 'patch', kind: 'element', id: elementId, data: { name } }], 'Переименование элемента');
+  };
+
+  const handleOpenElementDiagram = (elementId: string) => {
+    if (!model.elements[elementId]) {
+      notify('Элемент не найден');
+      return;
+    }
+    setElementDiagramTargetId(elementId);
+  };
+
+  const handleConfirmElementDiagram = (includedTypes: string[]) => {
+    if (!store || !elementDiagramTargetId) return;
+    const result = createElementDiagram(model, elementDiagramTargetId, includedTypes);
+    setElementDiagramTargetId(null);
+    if (!result) {
+      notify('Не удалось создать диаграмму по элементу');
+      return;
+    }
+    rememberViewport(currentViewId);
+    if (store.submit(result.primitives, 'Создана диаграмма по элементу')) {
+      viewportsByViewRef.current = {
+        ...viewportsByViewRef.current,
+        [result.viewId]: { ...DEFAULT_VIEWPORT },
+      };
+      setCurrentViewId(result.viewId);
+      setSelection([]);
+      setTreeSelection(null);
+      setArmedRelType(null);
+      setConnectSourceId(null);
+      setExplorerTab('views');
+      setViewport({ ...DEFAULT_VIEWPORT });
+      notify(`Диаграмма создана: объектов ${result.nodeCount}, связей ${result.edgeCount}`);
     }
   };
 
@@ -1387,6 +1449,10 @@ export function EditorPage() {
               setTreeSelection({ kind: 'element', id: elementId });
               setSelection([]);
             }}
+            onCreateElement={handleOpenCreateElement}
+            onRenameElement={handleRenameElement}
+            onDeleteElement={handleDeleteElementFromModel}
+            onCreateElementDiagram={handleOpenElementDiagram}
             onAddElementToView={handleAddElementToView}
             onSelectRelationship={(relationshipId) => {
               setTreeSelection({ kind: 'relationship', id: relationshipId });
@@ -1462,6 +1528,7 @@ export function EditorPage() {
             treeSelection={treeSelection}
             canEdit={canEdit}
             onAddElementToView={handleAddElementToView}
+            onCreateElementDiagram={handleOpenElementDiagram}
             onRemoveFromDiagram={handleRemoveFromDiagram}
             onDuplicateSelection={handleDuplicateSelection}
             onDeleteElementFromModel={handleDeleteElementFromModel}
@@ -1473,6 +1540,22 @@ export function EditorPage() {
         </aside>
       </div>
 
+      {showCreateElement && (
+        <CreateElementModal
+          model={model}
+          initialFolderId={createElementFolderId}
+          onCancel={() => setShowCreateElement(false)}
+          onCreate={handleCreateElement}
+        />
+      )}
+      {elementDiagramTargetId && (
+        <CreateElementDiagramModal
+          model={model}
+          elementId={elementDiagramTargetId}
+          onCancel={() => setElementDiagramTargetId(null)}
+          onCreate={handleConfirmElementDiagram}
+        />
+      )}
       {pendingConnection && (
         <ConnectionTypeModal
           request={pendingConnection}

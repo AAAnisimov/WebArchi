@@ -1558,6 +1558,60 @@ p {
   font-weight: 600;
 }
 
+.diagram-target-element {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: #f8fafc;
+}
+
+.diagram-target-element strong {
+  font-size: 14px;
+}
+
+.diagram-type-toolbar {
+  display: flex;
+  gap: 6px;
+}
+
+.diagram-type-toolbar .btn {
+  flex: 1;
+}
+
+.diagram-types-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 260px;
+  overflow: auto;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: #fafbfc;
+}
+
+.diagram-type-option {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 3px 0;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.diagram-type-option input[type='checkbox'] {
+  width: 15px;
+  height: 15px;
+  accent-color: var(--primary, #2563eb);
+}
+
+.diagram-type-option span:last-child {
+  margin-left: auto;
+}
+
 .modal-narrow {
   max-width: 440px;
 }

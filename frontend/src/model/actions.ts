@@ -3,9 +3,11 @@ import type { AnchorSide, DiagramEdge, DiagramNode, DiagramView, ModelState } fr
 import {
   DEFAULT_NODE_HEIGHT,
   DEFAULT_NODE_WIDTH,
+  LAYERS,
   elementTypeDef,
   folderTypeForElement,
 } from './archimate';
+import { autoRouteEdge, type RoutingObstacle } from './edgeRouting';
 import {
   isUndirectedRelationshipType,
   isValidRelationship,
@@ -147,6 +149,159 @@ export function createC4View(state: ModelState, sourceViewId: string): CreateC4V
   };
 }
 
+export interface CreateElementDiagramResult {
+  viewId: string;
+  primitives: Primitive[];
+  nodeCount: number;
+  edgeCount: number;
+}
+
+/**
+ * Creates a regular ArchiMate diagram around a model element.
+ * The selected element is always placed in the center; direct neighbors (one
+ * relationship away) of the selected element types are placed around it.
+ * Only relationships directly connecting the center to an included neighbor
+ * are represented, and edges are auto-routed around the generated nodes.
+ */
+export function createElementDiagram(
+  state: ModelState,
+  elementId: string,
+  includedTypes: string[],
+): CreateElementDiagramResult | null {
+  const center = state.elements[elementId];
+  if (!center) return null;
+  const includedTypeSet = new Set(includedTypes);
+  const directRelationships = Object.values(state.relationships).filter(
+    (relationship) => relationship.sourceId === elementId || relationship.targetId === elementId,
+  );
+  const neighborIds = new Set<string>();
+  for (const relationship of directRelationships) {
+    const otherId = relationship.sourceId === elementId ? relationship.targetId : relationship.sourceId;
+    const other = state.elements[otherId];
+    if (otherId !== elementId && other && includedTypeSet.has(other.type)) {
+      neighborIds.add(otherId);
+    }
+  }
+  const layerOrder = new Map(LAYERS.map((layer, index) => [layer.id, index]));
+  const neighbors = Array.from(neighborIds, (id) => state.elements[id]).sort((a, b) => {
+    const layerDiff =
+      (layerOrder.get(elementTypeDef(a.type).layer) ?? 999) -
+      (layerOrder.get(elementTypeDef(b.type).layer) ?? 999);
+    if (layerDiff !== 0) return layerDiff;
+    return a.name.localeCompare(b.name, 'ru');
+  });
+
+  const nodes: Record<string, DiagramNode> = {};
+  const nodeIdByElement = new Map<string, string>();
+  const centerNodeId = uid();
+  nodes[centerNodeId] = {
+    id: centerNodeId,
+    elementId,
+    x: -DEFAULT_NODE_WIDTH / 2,
+    y: -DEFAULT_NODE_HEIGHT / 2,
+    w: DEFAULT_NODE_WIDTH,
+    h: DEFAULT_NODE_HEIGHT,
+  };
+  nodeIdByElement.set(elementId, centerNodeId);
+
+  let placed = 0;
+  let ring = 0;
+  while (placed < neighbors.length) {
+    const capacity = 8 + 8 * ring;
+    const count = Math.min(capacity, neighbors.length - placed);
+    const radiusX = 360 * (ring + 1);
+    const radiusY = 260 * (ring + 1);
+    const startAngle = -Math.PI / 2 + (ring % 2 === 1 ? Math.PI / count : 0);
+    for (let index = 0; index < count; index += 1) {
+      const element = neighbors[placed + index];
+      const nodeId = uid();
+      const angle = startAngle + (2 * Math.PI * index) / count;
+      nodes[nodeId] = {
+        id: nodeId,
+        elementId: element.id,
+        x: Math.round(Math.cos(angle) * radiusX - DEFAULT_NODE_WIDTH / 2),
+        y: Math.round(Math.sin(angle) * radiusY - DEFAULT_NODE_HEIGHT / 2),
+        w: DEFAULT_NODE_WIDTH,
+        h: DEFAULT_NODE_HEIGHT,
+      };
+      nodeIdByElement.set(element.id, nodeId);
+    }
+    placed += count;
+    ring += 1;
+  }
+
+  // Place the generated graph in positive coordinates so it is visible in the
+  // default viewport (users can still press «Вписать» for a larger graph).
+  const minX = Math.min(...Object.values(nodes).map((node) => node.x));
+  const minY = Math.min(...Object.values(nodes).map((node) => node.y));
+  for (const node of Object.values(nodes)) {
+    node.x += 120 - minX;
+    node.y += 120 - minY;
+  }
+
+  const obstacles: RoutingObstacle[] = Object.values(nodes).map((node) => ({
+    id: node.id,
+    x: node.x,
+    y: node.y,
+    w: node.w,
+    h: node.h,
+  }));
+  const edges: Record<string, DiagramEdge> = {};
+  for (const relationship of directRelationships) {
+    const otherId = relationship.sourceId === elementId ? relationship.targetId : relationship.sourceId;
+    const otherNodeId = nodeIdByElement.get(otherId);
+    if (!otherNodeId || otherId === elementId) continue;
+    const sourceNodeId = relationship.sourceId === elementId ? centerNodeId : otherNodeId;
+    const targetNodeId = relationship.targetId === elementId ? centerNodeId : otherNodeId;
+    if (sourceNodeId === targetNodeId) continue;
+    const sourceRect = nodes[sourceNodeId];
+    const targetRect = nodes[targetNodeId];
+    if (!sourceRect || !targetRect) continue;
+    const route = autoRouteEdge(
+      { sourceNodeId, targetNodeId },
+      sourceRect,
+      targetRect,
+      obstacles,
+    );
+    const edgeId = uid();
+    edges[edgeId] = {
+      id: edgeId,
+      relationshipId: relationship.id,
+      sourceNodeId,
+      targetNodeId,
+      ...(route
+        ? {
+            sourceAnchor: route.sourceAnchor,
+            targetAnchor: route.targetAnchor,
+            ...(route.bendpoints.length > 0 ? { bendpoints: route.bendpoints } : {}),
+          }
+        : {}),
+    };
+  }
+
+  const viewId = uid();
+  const folderId = defaultFolderId(state, 'diagrams');
+  const name = uniqueViewName(state, `Диаграмма по элементу: ${center.name}`);
+  const primitive: Primitive = {
+    op: 'set',
+    kind: 'view',
+    id: viewId,
+    data: {
+      name,
+      ...(folderId ? { folderId } : {}),
+      documentation: `Диаграмма по элементу «${center.name}». Включены напрямую связанные элементы выбранных типов.`,
+      nodes,
+      edges,
+    },
+  };
+  return {
+    viewId,
+    nodeCount: Object.keys(nodes).length,
+    edgeCount: Object.keys(edges).length,
+    primitives: [primitive],
+  };
+}
+
 export interface CreateViewResult {
   viewId: string;
   primitives: Primitive[];
@@ -194,6 +349,37 @@ export interface CreateElementResult {
   elementId: string;
   nodeId?: string;
   primitives: Primitive[];
+}
+
+/** Creates an element in the model without placing it on a diagram. */
+export function createElementInModel(
+  state: ModelState,
+  type: string,
+  name?: string,
+  folderId?: string | null,
+): CreateElementResult {
+  const def = elementTypeDef(type);
+  const elementId = uid();
+  const targetFolder =
+    folderId && state.folders[folderId]
+      ? folderId
+      : defaultFolderId(state, folderTypeForElement(def.id));
+  return {
+    elementId,
+    primitives: [
+      {
+        op: 'set',
+        kind: 'element',
+        id: elementId,
+        data: {
+          type: def.id,
+          name: name?.trim() || def.label,
+          ...(targetFolder ? { folderId: targetFolder } : {}),
+          documentation: '',
+        },
+      },
+    ],
+  };
 }
 
 export function createElement(

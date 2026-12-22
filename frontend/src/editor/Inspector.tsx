@@ -59,6 +59,7 @@ interface InspectorProps {
   treeSelection: TreeSelection | null;
   canEdit: boolean;
   onAddElementToView: (elementId: string) => void;
+  onCreateElementDiagram: (elementId: string) => void;
   onRemoveFromDiagram: () => void;
   onDuplicateSelection: () => void;
   onDeleteElementFromModel: (elementId: string) => void;
@@ -298,6 +299,7 @@ export function Inspector({
   treeSelection,
   canEdit,
   onAddElementToView,
+  onCreateElementDiagram,
   onRemoveFromDiagram,
   onDuplicateSelection,
   onDeleteElementFromModel,
@@ -429,6 +431,13 @@ export function Inspector({
         />
         {canEdit && (
           <div className="inspector-actions">
+            <button
+              className="btn btn-sm btn-outline"
+              title="Создать диаграмму с элементом и выбранными типами напрямую связанных объектов"
+              onClick={() => onCreateElementDiagram(element.id)}
+            >
+              Диаграмма по элементу
+            </button>
             {origin === 'node' ? (
               <>
                 <button className="btn btn-sm btn-outline" onClick={onRemoveFromDiagram}>

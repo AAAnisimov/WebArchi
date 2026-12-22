@@ -22,6 +22,10 @@ interface ModelExplorerProps {
   onDeleteFolder: (folderId: string) => void;
   onSelectFolder: (folderId: string) => void;
   onSelectElement: (elementId: string) => void;
+  onCreateElement: () => void;
+  onRenameElement: (elementId: string, name: string) => void;
+  onDeleteElement: (elementId: string) => void;
+  onCreateElementDiagram: (elementId: string) => void;
   onAddElementToView: (elementId: string) => void;
   onSelectRelationship: (relationshipId: string) => void;
   onDeleteRelationship: (relationshipId: string) => void;
@@ -45,6 +49,10 @@ export function ModelExplorer({
   onDeleteFolder,
   onSelectFolder,
   onSelectElement,
+  onCreateElement,
+  onRenameElement,
+  onDeleteElement,
+  onCreateElementDiagram,
   onAddElementToView,
   onSelectRelationship,
   onDeleteRelationship,
@@ -289,6 +297,16 @@ export function ModelExplorer({
             <span className="tree-item-actions">
               <button
                 className="icon-btn"
+                title="Создать диаграмму по элементу"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onCreateElementDiagram(element.id);
+                }}
+              >
+                ⊞
+              </button>
+              <button
+                className="icon-btn"
                 title="Добавить на текущую диаграмму"
                 onClick={(e) => {
                   e.stopPropagation();
@@ -296,6 +314,35 @@ export function ModelExplorer({
                 }}
               >
                 →
+              </button>
+              <button
+                className="icon-btn"
+                title="Переименовать элемент"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  const next = window.prompt('Название элемента', element.name);
+                  if (next && next.trim() && next.trim() !== element.name) {
+                    onRenameElement(element.id, next.trim());
+                  }
+                }}
+              >
+                ✎
+              </button>
+              <button
+                className="icon-btn danger"
+                title="Удалить элемент из модели"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  if (
+                    window.confirm(
+                      `Удалить элемент «${element.name}» из модели со всеми связями и представлениями на диаграммах?`,
+                    )
+                  ) {
+                    onDeleteElement(element.id);
+                  }
+                }}
+              >
+                ✕
               </button>
             </span>
           )}
@@ -483,6 +530,15 @@ export function ModelExplorer({
       <div className="explorer-content">
         {canEdit && (
           <div className="explorer-actions">
+            {activeTab === 'elements' && (
+              <button
+                className="btn btn-sm btn-outline"
+                onClick={onCreateElement}
+                title="Создать элемент модели"
+              >
+                + Элемент
+              </button>
+            )}
             {activeTab === 'views' && (
               <>
                 <button className="btn btn-sm btn-outline" onClick={onCreateView}>
