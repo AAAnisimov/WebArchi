@@ -1,0 +1,11 @@
+# Automatic HTTPS for aanisimov.ru via Let's Encrypt (ACME).
+# Certificates are stored in the caddy-data volume and renewed automatically by Caddy.
+# The admin UI/API is intentionally NOT proxied here (it listens on the private admin port).
+{$APP_DOMAIN:aanisimov.ru} {
+    encode zstd gzip
+    reverse_proxy app:8080
+    header {
+        Strict-Transport-Security "max-age=31536000; includeSubDomains" always
+        -Server
+    }
+}

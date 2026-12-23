@@ -43,7 +43,8 @@ services:
       APP_ADMIN_PASSWORD: ${APP_ADMIN_PASSWORD:-}
       APP_ADMIN_DISPLAY_NAME: ${APP_ADMIN_DISPLAY_NAME:-Администратор}
     ports:
-      - "${APP_PORT:-8080}:8080"
+      # Public traffic goes through Caddy (80/443); the app itself is loopback-only.
+      - "127.0.0.1:${APP_PORT:-8080}:8080"
       # Private admin UI/API: loopback only, not exposed through the public reverse proxy.
       - "127.0.0.1:${APP_ADMIN_PORT:-8081}:${APP_ADMIN_PORT:-8081}"
     restart: unless-stopped
@@ -54,5 +55,25 @@ services:
       retries: 10
       start_period: 30s
 
+  caddy:
+    image: caddy:2-alpine
+    container_name: webarchi-caddy
+    restart: unless-stopped
+    depends_on:
+      app:
+        condition: service_healthy
+    environment:
+      APP_DOMAIN: ${APP_DOMAIN:-aanisimov.ru}
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+
 volumes:
   webarchi-pgdata:
+  caddy-data:
+  caddy-config:

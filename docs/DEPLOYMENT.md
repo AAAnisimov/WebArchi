@@ -45,6 +45,10 @@ docker compose up -d --build
 # На первом запуске откройте admin-порт (через SSH-туннель):
 #   http://127.0.0.1:8081/admin
 # и создайте суперпользователя в форме первичной настройки.
+
+# Публичный HTTPS: Caddy автоматически получит/продлит Let's Encrypt-сертификат
+# для APP_DOMAIN. Требуются DNS A-запись на публичный IP сервера и проброс
+# TCP 80/443 на сервер (и, желательно, UDP 443 для HTTP/3).
 ```
 
 Проверка:
@@ -109,7 +113,8 @@ COMPOSE_FILE=docker-compose.yml:docker-compose.external-db.yml
 
 | Переменная | По умолчанию | Назначение |
 |---|---|---|
-| `APP_PORT` | `8080` | Порт приложения на хосте |
+| `APP_DOMAIN` | `aanisimov.ru` | Домен для автоматического HTTPS в Caddy (Let's Encrypt) |
+| `APP_PORT` | `8080` | Порт приложения на хосте; в compose проброшен только на `127.0.0.1`, публично доступен через Caddy (443) |
 | `APP_ADMIN_PORT` | `8081` | Отдельный порт админки; в compose проброшен только на `127.0.0.1`, не публикуйте его наружу |
 | `APP2_PORT` | `8082` | Порт второго экземпляра (оверлей `scale`) |
 | `POSTGRES_DB` | `webarchi` | Имя БД встроенного PostgreSQL |
@@ -134,10 +139,44 @@ COMPOSE_FILE=docker-compose.yml:docker-compose.external-db.yml
 | `PORT` | `8080` | Внутренний порт приложения (задаётся в compose) |
 | `COMPOSE_FILE` | — | Необязательно: список compose-файлов через `:` |
 
-## 5. Reverse proxy, TLS и WebSocket
+## 5. HTTPS, reverse proxy и WebSocket
 
-Приложение не содержит встроенного TLS. В production ставьте перед ним nginx, Caddy или другой
-reverse proxy. Пример для nginx:
+### Встроенный Caddy и Let's Encrypt
+
+В `docker-compose.yml` уже включён сервис **Caddy** (`webarchi-caddy`), который:
+
+- автоматически получает и продлевает сертификат **Let's Encrypt** для `APP_DOMAIN`
+  (по умолчанию `aanisimov.ru`);
+- слушает публичные порты `80`/`443` (включая HTTP/3 UDP 443), перенаправляет HTTP на HTTPS
+  и проксирует запросы на `app:8080` (включая WebSocket);
+- хранит сертификаты и ACME-аккаунт в Docker-томах `caddy-data` и `caddy-config`, поэтому
+  продление происходит автоматически при перезапусках;
+- не проксирует admin-порт `8081`.
+
+Условия успешного выпуска сертификата:
+
+1. DNS A-запись домена `APP_DOMAIN` указывает на публичный IP целевого сервера.
+2. На маршрутизаторе/фаерволе порты **TCP 80 и TCP 443** (и желательно UDP 443) проброшены
+   на этот сервер.
+3. Порты 80/443 на сервере не заняты другим веб-сервером.
+
+Проверка:
+
+```bash
+dig +short aanisimov.ru
+ss -ltnp | grep -E ':(80|443)\b' || true
+docker logs -f webarchi-caddy
+# ожидаем "certificate obtained successfully"
+curl -I https://aanisimov.ru
+```
+
+При ошибке `Timeout during connect`/`challenge failed` проверьте DNS и проброс портов: Caddy
+будет повторять попытки автоматически. Для отладки можно временно использовать staging-ACME,
+но для production нужен обычный Let's Encrypt. Прямой порт приложения `8080` проброшен
+только на `127.0.0.1`; наружу должен быть опубликован только HTTPS через Caddy.
+
+Если используется внешний reverse proxy (nginx и т.п.) вместо Caddy, сервис `caddy` можно
+не запускать (`docker compose up -d app db`) и настроить TLS на этом proxy. Пример для nginx:
 
 ```nginx
 map $http_upgrade $connection_upgrade {
@@ -334,8 +373,8 @@ Read-only фрейм доступен по адресу `/embed/{token}` и ис
   необходимости автоматизации можно задать `APP_ADMIN_USERNAME` / `APP_ADMIN_PASSWORD`.
   После первого входа смените пароль при необходимости.
 - Не коммитьте `.env`; ограничьте права на файл (`chmod 600 .env`).
-- Публикуйте только reverse proxy с TLS и HSTS; PostgreSQL держите во внутренней сети, не
-  открывайте порт 5432 наружу.
+- Публикуйте только HTTPS через Caddy (80/443); PostgreSQL и admin-порт держите во
+  внутренней сети, не открывайте порты 5432/8081 наружу. Caddy уже отправляет HSTS.
 - Не логируйте query string WebSocket (там передаётся JWT).
 - Ограничьте доступ к Docker-сокету и хосту; делайте резервные копии перед обновлениями.
 - Встроенные ограничения: rate limiting входа (10 ошибок / 5 минут, на экземпляр),
@@ -352,7 +391,8 @@ Read-only фрейм доступен по адресу `/embed/{token}` и ис
 |---|---|
 | Контейнер `app` перезапускается | `docker compose logs app`; доступность БД, корректность `SPRING_DATASOURCE_*`, `JWT_SECRET`, применение миграций |
 | `/actuator/health` не `UP` | Логи приложения; подключение к БД; свободное место; для внешней БД — сеть/фаервол и права схемы |
-| 502/ошибка WebSocket через proxy | Заголовки `Upgrade`/`Connection`, путь `/ws/`, таймауты, sticky sessions для нескольких экземпляров |
+| 502/ошибка WebSocket через proxy | Заголовки `Upgrade`/`Connection`, путь `/ws/`, таймауты, sticky sessions для нескольких экземпляров; для Caddy — проверить `docker logs webarchi-caddy` и доступность `app:8080` |
+| Caddy: `challenge failed` / `Timeout during connect` | DNS A-запись должна указывать на публичный IP сервера, а TCP 80/443 — быть проброшены на сервер и не заняты другим веб-сервером |
 | 413 при импорте модели | Увеличьте `client_max_body_size` на reverse proxy |
 | 401/403 | Истёк JWT, пользователь не участник проекта, недостаточно прав роли |
 | 429 при входе | Сработал rate limiter; подождите окно `LOGIN_WINDOW_MINUTES` |
