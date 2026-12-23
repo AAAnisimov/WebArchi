@@ -185,7 +185,18 @@ for _ in $(seq 1 60); do
 done
 if [ "$healthy" != "1" ]; then
   warn "webarchi-app не перешёл в healthy. Последние логи:"
-  docker logs --tail 80 webarchi-app 2>&1 || true
+  app_logs="$(docker logs --tail 200 webarchi-app 2>&1 || true)"
+  printf '%s\n' "$app_logs" | tail -80
+  if printf '%s\n' "$app_logs" | grep -q 'pg_hba.conf'; then
+    DB_URL="$(env_value SPRING_DATASOURCE_URL)"
+    DB_NAME="$(printf '%s' "$DB_URL" | sed -E 's#^jdbc:postgresql://[^/]+/([^?]+).*#\1#')"
+    DB_NAME="${DB_NAME:-pgdb}"
+    DB_USER="$(env_value SPRING_DATASOURCE_USERNAME)"; DB_USER="${DB_USER:-archiusr}"
+    warn "PostgreSQL отверг подключение из Docker-сети по pg_hba.conf."
+    warn "На сервере PostgreSQL добавьте строку (пример для Docker-сетей 172.16.0.0/12):"
+    warn "  host ${DB_NAME} ${DB_USER} 172.16.0.0/12 scram-sha-256"
+    warn "и перечитайте конфигурацию: SELECT pg_reload_conf(); (или sudo systemctl reload postgresql)."
+  fi
   fail "Не удалось дождаться health приложения (проверьте подключение к БД и .env)"
 fi
 log "webarchi-app: healthy"
