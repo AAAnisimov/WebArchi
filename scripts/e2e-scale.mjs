@@ -5,7 +5,7 @@ import crypto from 'node:crypto';
 
 const base1 = process.argv[2] || 'http://127.0.0.1:8080';
 const idX1 = crypto.randomUUID();
-const base2 = process.argv[3] || 'http://127.0.0.1:8081';
+const base2 = process.argv[3] || 'http://127.0.0.1:8082';
 
 function assert(condition, message) {
   if (!condition) throw new Error(`ASSERTION FAILED: ${message}`);

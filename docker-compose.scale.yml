@@ -22,11 +22,12 @@ services:
       JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in .env (at least 32 characters)}
       JWT_EXPIRY_HOURS: ${JWT_EXPIRY_HOURS:-24}
       APP_ALLOW_SELF_REGISTRATION: ${APP_ALLOW_SELF_REGISTRATION:-false}
+      APP_ADMIN_PORT: ${APP_ADMIN_PORT:-8081}
       APP_ADMIN_USERNAME: ${APP_ADMIN_USERNAME:-}
       APP_ADMIN_PASSWORD: ${APP_ADMIN_PASSWORD:-}
       APP_ADMIN_DISPLAY_NAME: ${APP_ADMIN_DISPLAY_NAME:-Администратор}
     ports:
-      - "${APP2_PORT:-8081}:8080"
+      - "${APP2_PORT:-8082}:8080"
     restart: unless-stopped
     healthcheck:
       test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8080/actuator/health | grep -q UP"]

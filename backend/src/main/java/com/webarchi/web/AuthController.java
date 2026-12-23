@@ -7,6 +7,7 @@ import com.webarchi.repo.UserRepository.UserRow;
 import com.webarchi.service.AuthService;
 import com.webarchi.service.AuthService.AuthResult;
 import jakarta.validation.Valid;
+import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.constraints.NotBlank;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -37,7 +38,7 @@ public class AuthController {
     public record AuthResponse(String token, UserDto user) {
     }
 
-    public record AuthConfig(boolean registrationEnabled) {
+    public record AuthConfig(boolean registrationEnabled, boolean setupRequired) {
     }
 
     public record ChangePasswordRequest(String currentPassword, String newPassword) {
@@ -54,8 +55,18 @@ public class AuthController {
     }
 
     @GetMapping("/config")
-    public AuthConfig config() {
-        return new AuthConfig(auth.isRegistrationEnabled());
+    public AuthConfig config(HttpServletRequest request) {
+        return new AuthConfig(
+                auth.isRegistrationEnabled(),
+                AdminPortFilter.isAdminPortRequest(request) && auth.isSetupRequired());
+    }
+
+    @PostMapping("/setup")
+    public AuthResponse setup(HttpServletRequest httpRequest, @Valid @RequestBody RegisterRequest request) {
+        if (!AdminPortFilter.isAdminPortRequest(httpRequest)) {
+            throw ApiException.notFound("Ресурс не найден");
+        }
+        return toResponse(auth.setupFirstAdmin(request.username(), request.password(), request.displayName()));
     }
 
     @PostMapping("/register")

@@ -21,5 +21,5 @@ WORKDIR /app
 RUN addgroup -S webarchi && adduser -S -G webarchi webarchi
 COPY --from=backend-build --chown=webarchi:webarchi /app/target/webarchi-backend-0.1.0.jar /app/app.jar
 USER webarchi
-EXPOSE 8080
+EXPOSE 8080 8081
 ENTRYPOINT ["java", "-XX:MaxRAMPercentage=75", "-jar", "/app/app.jar"]

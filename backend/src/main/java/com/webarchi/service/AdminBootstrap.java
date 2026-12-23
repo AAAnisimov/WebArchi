@@ -45,8 +45,8 @@ public class AdminBootstrap implements ApplicationRunner {
     public void run(ApplicationArguments args) {
         if (username == null || username.isBlank() || password == null || password.isBlank()) {
             if (users.countActiveAdmins() == 0) {
-                log.warn("No active administrator account. Set APP_ADMIN_USERNAME and APP_ADMIN_PASSWORD "
-                        + "or promote an existing user manually before exposing the application.");
+                log.warn("No active administrator account. Open the admin port (/admin) to create the first "
+                        + "superuser, or set APP_ADMIN_USERNAME and APP_ADMIN_PASSWORD before exposing the application.");
             }
             return;
         }

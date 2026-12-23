@@ -8,7 +8,13 @@ export function LoginPage() {
   const navigate = useNavigate();
   const location = useLocation();
   const from = (location.state as { from?: string } | null)?.from;
+  const nextParam = new URLSearchParams(location.search).get('next');
+  const nextPath =
+    nextParam && nextParam.startsWith('/') && !nextParam.startsWith('//')
+      ? nextParam
+      : from || '/projects';
   const [registrationEnabled, setRegistrationEnabled] = useState(false);
+  const [setupRequired, setSetupRequired] = useState(false);
   const [mode, setMode] = useState<'login' | 'register'>('login');
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
@@ -18,10 +24,11 @@ export function LoginPage() {
 
   useEffect(() => {
     let cancelled = false;
-    api<{ registrationEnabled: boolean }>('/api/auth/config')
+    api<{ registrationEnabled: boolean; setupRequired?: boolean }>('/api/auth/config')
       .then((config) => {
         if (!cancelled) {
           setRegistrationEnabled(Boolean(config.registrationEnabled));
+          setSetupRequired(Boolean(config.setupRequired));
           if (!config.registrationEnabled) setMode('login');
         }
       })
@@ -33,8 +40,12 @@ export function LoginPage() {
     };
   }, []);
 
+  if (setupRequired) {
+    return <Navigate to="/admin" replace />;
+  }
+
   if (user) {
-    return <Navigate to={from || '/projects'} replace />;
+    return <Navigate to={nextPath} replace />;
   }
 
   const onSubmit = async (event: FormEvent) => {
@@ -47,7 +58,7 @@ export function LoginPage() {
       } else {
         await register(username, password, displayName);
       }
-      navigate(from || '/projects', { replace: true });
+      navigate(nextPath, { replace: true });
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Не удалось выполнить вход');
     } finally {

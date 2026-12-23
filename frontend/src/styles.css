@@ -2464,3 +2464,73 @@ p {
   display: flex;
   gap: 6px;
 }
+
+/* ---------- Workbench splitters ---------- */
+
+.dock-splitter,
+.window-splitter {
+  flex: none;
+  position: relative;
+  background: transparent;
+  touch-action: none;
+  z-index: 2;
+}
+
+.dock-splitter.vertical {
+  width: 6px;
+  margin: 0 -3px;
+  cursor: col-resize;
+}
+
+.dock-splitter.horizontal {
+  height: 6px;
+  margin: -3px 0;
+  cursor: row-resize;
+}
+
+.window-splitter.horizontal {
+  height: 6px;
+  margin: -3px 0;
+  cursor: row-resize;
+}
+
+.window-splitter.vertical {
+  width: 6px;
+  margin: 0 -3px;
+  cursor: col-resize;
+}
+
+.dock-splitter::after,
+.window-splitter::after {
+  content: '';
+  position: absolute;
+  background: transparent;
+  transition: background 0.15s ease;
+}
+
+.dock-splitter.vertical::after,
+.window-splitter.vertical::after {
+  top: 0;
+  bottom: 0;
+  left: 2px;
+  width: 2px;
+}
+
+.dock-splitter.horizontal::after,
+.window-splitter.horizontal::after {
+  left: 0;
+  right: 0;
+  top: 2px;
+  height: 2px;
+}
+
+.dock-splitter:hover::after,
+.dock-splitter:active::after,
+.window-splitter:hover::after,
+.window-splitter:active::after {
+  background: #93c5fd;
+}
+
+body.resizing-dock {
+  user-select: none;
+}

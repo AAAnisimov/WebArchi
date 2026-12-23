@@ -38,11 +38,14 @@ services:
       OPS_MAX_AGE_DAYS: ${OPS_MAX_AGE_DAYS:-180}
       OPS_MAX_OPS_PER_PROJECT: ${OPS_MAX_OPS_PER_PROJECT:-2000}
       APP_ALLOW_SELF_REGISTRATION: ${APP_ALLOW_SELF_REGISTRATION:-false}
+      APP_ADMIN_PORT: ${APP_ADMIN_PORT:-8081}
       APP_ADMIN_USERNAME: ${APP_ADMIN_USERNAME:-}
       APP_ADMIN_PASSWORD: ${APP_ADMIN_PASSWORD:-}
       APP_ADMIN_DISPLAY_NAME: ${APP_ADMIN_DISPLAY_NAME:-Администратор}
     ports:
       - "${APP_PORT:-8080}:8080"
+      # Private admin UI/API: loopback only, not exposed through the public reverse proxy.
+      - "127.0.0.1:${APP_ADMIN_PORT:-8081}:${APP_ADMIN_PORT:-8081}"
     restart: unless-stopped
     healthcheck:
       test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8080/actuator/health | grep -q UP"]

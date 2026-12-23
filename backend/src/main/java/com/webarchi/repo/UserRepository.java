@@ -82,6 +82,11 @@ public class UserRepository {
                 disabled, id);
     }
 
+    public int countAll() {
+        Integer count = jdbc.queryForObject("select count(*) from users", Integer.class);
+        return count == null ? 0 : count;
+    }
+
     public int countActiveAdmins() {
         Integer count = jdbc.queryForObject(
                 "select count(*) from users where is_admin = true and disabled = false", Integer.class);

@@ -12,6 +12,7 @@ interface AuthContextValue {
   loading: boolean;
   login: (username: string, password: string) => Promise<void>;
   register: (username: string, password: string, displayName: string) => Promise<void>;
+  setupAdmin: (username: string, password: string, displayName: string) => Promise<void>;
   changePassword: (currentPassword: string, newPassword: string) => Promise<void>;
   logout: () => void;
 }
@@ -80,6 +81,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     [applyResponse],
   );
 
+  const setupAdmin = useCallback(
+    async (username: string, password: string, displayName: string) => {
+      const response = await api<AuthResponse>('/api/auth/setup', {
+        method: 'POST',
+        body: JSON.stringify({ username, password, displayName }),
+      });
+      applyResponse(response);
+    },
+    [applyResponse],
+  );
+
   const changePassword = useCallback(
     async (currentPassword: string, newPassword: string) => {
       const response = await api<AuthResponse>('/api/auth/password', {
@@ -97,8 +109,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const value = useMemo(
-    () => ({ user, loading, login, register, changePassword, logout }),
-    [user, loading, login, register, changePassword, logout],
+    () => ({ user, loading, login, register, setupAdmin, changePassword, logout }),
+    [user, loading, login, register, setupAdmin, changePassword, logout],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

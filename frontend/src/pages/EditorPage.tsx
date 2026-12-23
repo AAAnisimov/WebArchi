@@ -1444,15 +1444,6 @@ export function EditorPage() {
               Встроить
             </button>
           )}
-          {user?.isAdmin && (
-            <button
-              className="btn btn-ghost btn-sm"
-              title="Администрирование пользователей"
-              onClick={() => navigate('/admin')}
-            >
-              Админка
-            </button>
-          )}
           {role === 'OWNER' && (
             <button
               className="btn btn-ghost btn-sm"

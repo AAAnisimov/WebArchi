@@ -1,4 +1,11 @@
-import { useMemo, useState, type DragEvent, type ReactNode } from 'react';
+import {
+  useMemo,
+  useRef,
+  useState,
+  type DragEvent,
+  type PointerEvent as ReactPointerEvent,
+  type ReactNode,
+} from 'react';
 
 export type WorkbenchWindowId = 'model' | 'palette' | 'properties';
 export type WorkbenchDockZone = 'left' | 'right' | 'bottom';
@@ -114,10 +121,19 @@ function moveWindowInLayout(
   return next;
 }
 
+const DEFAULT_DOCK_SIZES = { left: 292, right: 320, bottom: 230 };
+
 export function WindowManager({ center, renderWindow }: WindowManagerProps) {
   const [layout, setLayout] = useState<WindowLayout>(initialLayout);
   const [draggingId, setDraggingId] = useState<WorkbenchWindowId | null>(null);
   const [dropTarget, setDropTarget] = useState<string | null>(null);
+  const [dockSizes, setDockSizes] = useState(DEFAULT_DOCK_SIZES);
+  const [groupWeights, setGroupWeights] = useState<Record<string, number>>({});
+  const dockRefs = useRef<Record<WorkbenchDockZone, HTMLElement | null>>({
+    left: null,
+    right: null,
+    bottom: null,
+  });
 
   const draggingLocation = useMemo(
     () => (draggingId ? locateWindow(layout, draggingId) : null),
@@ -206,6 +222,78 @@ export function WindowManager({ center, renderWindow }: WindowManagerProps) {
     endDrag();
   };
 
+  const startDockResize = (
+    event: ReactPointerEvent<HTMLDivElement>,
+    side: 'left' | 'right' | 'bottom',
+  ) => {
+    event.preventDefault();
+    const startX = event.clientX;
+    const startY = event.clientY;
+    const startSizes = { ...dockSizes };
+    const onMove = (move: PointerEvent) => {
+      const dx = move.clientX - startX;
+      const dy = move.clientY - startY;
+      setDockSizes((prev) => {
+        const next = { ...prev };
+        if (side === 'left') {
+          next.left = Math.round(Math.max(180, Math.min(window.innerWidth * 0.45, startSizes.left + dx)));
+        } else if (side === 'right') {
+          next.right = Math.round(Math.max(220, Math.min(window.innerWidth * 0.45, startSizes.right - dx)));
+        } else {
+          next.bottom = Math.round(Math.max(100, Math.min(window.innerHeight * 0.6, startSizes.bottom - dy)));
+        }
+        return next;
+      });
+    };
+    const onUp = () => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      document.body.classList.remove('resizing-dock');
+    };
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+    document.body.classList.add('resizing-dock');
+  };
+
+  const startGroupResize = (
+    event: ReactPointerEvent<HTMLDivElement>,
+    zone: WorkbenchDockZone,
+    index: number,
+  ) => {
+    const groups = layout[zone];
+    const first = groups[index];
+    const second = groups[index + 1];
+    const dock = dockRefs.current[zone];
+    if (!first || !second || !dock) return;
+    event.preventDefault();
+    const horizontal = zone === 'bottom';
+    const totalSize = horizontal ? dock.clientWidth : dock.clientHeight;
+    if (totalSize <= 0) return;
+    const w1 = groupWeights[first.id] ?? 1;
+    const w2 = groupWeights[second.id] ?? 1;
+    const totalWeight = w1 + w2;
+    const startX = event.clientX;
+    const startY = event.clientY;
+    const onMove = (move: PointerEvent) => {
+      const delta = horizontal ? move.clientX - startX : move.clientY - startY;
+      const deltaWeight = (delta / totalSize) * totalWeight;
+      const nextW1 = Math.max(0.2, Math.min(totalWeight - 0.2, w1 + deltaWeight));
+      setGroupWeights((prev) => ({
+        ...prev,
+        [first.id]: nextW1,
+        [second.id]: totalWeight - nextW1,
+      }));
+    };
+    const onUp = () => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      document.body.classList.remove('resizing-dock');
+    };
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+    document.body.classList.add('resizing-dock');
+  };
+
   const renderGroup = (zone: WorkbenchDockZone, group: WindowGroup) => {
     const isDrop = dropTarget === `group:${zone}:${group.id}`;
     const canMerge = layout[zone].length > 1;
@@ -216,6 +304,11 @@ export function WindowManager({ center, renderWindow }: WindowManagerProps) {
         className={`window-group${group.collapsed ? ' collapsed' : ''}${isDrop ? ' drop-active' : ''}`}
         data-window-group={group.id}
         data-window-zone={zone}
+        style={
+          group.collapsed
+            ? undefined
+            : { flexGrow: groupWeights[group.id] ?? 1, flexBasis: 0, flexShrink: 1 }
+        }
       >
         <div
           className="window-header"
@@ -333,10 +426,22 @@ export function WindowManager({ center, renderWindow }: WindowManagerProps) {
     ]
       .filter(Boolean)
       .join(' ');
+    const style =
+      isEmptyDrop && zone === 'bottom'
+        ? { height: 90, flex: '0 0 auto', maxHeight: 'none' }
+        : zone === 'bottom'
+          ? { height: dockSizes.bottom, flex: '0 0 auto', maxHeight: 'none' }
+          : zone === 'left'
+            ? { width: dockSizes.left, flex: `0 0 ${dockSizes.left}px` }
+            : { width: dockSizes.right, flex: `0 0 ${dockSizes.right}px` };
     return (
       <aside
+        ref={(node) => {
+          dockRefs.current[zone] = node;
+        }}
         className={classes}
         data-zone={zone}
+        style={style}
         onDragOver={(event) => dockDragOver(event, zone)}
         onDrop={(event) => dockDrop(event, zone)}
         onDragLeave={(event) => {
@@ -347,7 +452,21 @@ export function WindowManager({ center, renderWindow }: WindowManagerProps) {
         {isEmptyDrop ? (
           <div className="dock-empty-hint">Перетащите окно в {ZONE_LABELS[zone]}</div>
         ) : (
-          groups.map((group) => renderGroup(zone, group))
+          groups.flatMap((group, index) => {
+            const items: ReactNode[] = [renderGroup(zone, group)];
+            const next = groups[index + 1];
+            if (next && !group.collapsed && !next.collapsed) {
+              items.push(
+                <div
+                  key={`split-${group.id}-${next.id}`}
+                  className={`window-splitter ${zone === 'bottom' ? 'vertical' : 'horizontal'}`}
+                  title="Потяните, чтобы изменить размер окон"
+                  onPointerDown={(event) => startGroupResize(event, zone, index)}
+                />,
+              );
+            }
+            return items;
+          })
         )}
       </aside>
     );
@@ -356,10 +475,34 @@ export function WindowManager({ center, renderWindow }: WindowManagerProps) {
   return (
     <div className="workbench">
       {renderDock('left')}
+      {layout.left.length > 0 && (
+        <div
+          className="dock-splitter vertical"
+          title="Потяните, чтобы изменить ширину левой панели"
+          onPointerDown={(event) => startDockResize(event, 'left')}
+          onDoubleClick={() => setDockSizes((prev) => ({ ...prev, left: DEFAULT_DOCK_SIZES.left }))}
+        />
+      )}
       <div className="workbench-center">
         <div className="workbench-center-main">{center}</div>
+        {layout.bottom.length > 0 && (
+          <div
+            className="dock-splitter horizontal"
+            title="Потяните, чтобы изменить высоту нижней панели"
+            onPointerDown={(event) => startDockResize(event, 'bottom')}
+            onDoubleClick={() => setDockSizes((prev) => ({ ...prev, bottom: DEFAULT_DOCK_SIZES.bottom }))}
+          />
+        )}
         {renderDock('bottom')}
       </div>
+      {layout.right.length > 0 && (
+        <div
+          className="dock-splitter vertical"
+          title="Потяните, чтобы изменить ширину правой панели"
+          onPointerDown={(event) => startDockResize(event, 'right')}
+          onDoubleClick={() => setDockSizes((prev) => ({ ...prev, right: DEFAULT_DOCK_SIZES.right }))}
+        />
+      )}
       {renderDock('right')}
     </div>
   );

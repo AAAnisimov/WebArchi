@@ -35,6 +35,8 @@ app:
   jwt-expiry-hours: ${JWT_EXPIRY_HOURS:24}
   # Self-registration is disabled by default. Users are created in the admin panel.
   allow-self-registration: ${APP_ALLOW_SELF_REGISTRATION:false}
+  # Separate port for /admin and /api/admin. Bind/publish it only locally/privately.
+  admin-port: ${APP_ADMIN_PORT:8081}
   admin-bootstrap:
     username: ${APP_ADMIN_USERNAME:}
     password: ${APP_ADMIN_PASSWORD:}

@@ -42,6 +42,33 @@ public class AuthService {
         return allowSelfRegistration;
     }
 
+    public boolean isSetupRequired() {
+        return users.countAll() == 0;
+    }
+
+    /**
+     * Creates the first superuser from the admin-port setup form. Only possible when
+     * there are no users at all; the admin-port filter ensures the endpoint is not
+     * reachable on the public port.
+     */
+    public synchronized AuthResult setupFirstAdmin(String rawUsername, String password, String rawDisplayName) {
+        if (users.countAll() > 0) {
+            throw ApiException.conflict("Начальная настройка уже выполнена — войдите под существующим администратором");
+        }
+        String username = UserRules.normalizeUsername(rawUsername);
+        UserRules.validatePassword(password);
+        String displayName = UserRules.normalizeDisplayName(rawDisplayName, username);
+        UserRow user = new UserRow(UUID.randomUUID(), username, displayName, PasswordHasher.hash(password),
+                Instant.now(), true, false);
+        try {
+            users.insert(user);
+        } catch (org.springframework.dao.DuplicateKeyException e) {
+            throw ApiException.conflict("Пользователь с таким логином уже существует");
+        }
+        audit.record(null, user.id(), "admin.setup", "username", username);
+        return new AuthResult(tokens.createToken(user.id(), username, 0), user);
+    }
+
     public AuthResult register(String rawUsername, String password, String rawDisplayName) {
         if (!allowSelfRegistration) {
             throw ApiException.forbidden("Самостоятельная регистрация отключена. Учётные записи создаёт администратор");

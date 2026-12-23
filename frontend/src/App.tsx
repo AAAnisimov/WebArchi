@@ -32,14 +32,7 @@ export default function App() {
           </RequireAuth>
         }
       />
-      <Route
-        path="/admin"
-        element={
-          <RequireAuth>
-            <AdminPage />
-          </RequireAuth>
-        }
-      />
+      <Route path="/admin" element={<AdminPage />} />
       <Route
         path="/project/:id"
         element={
