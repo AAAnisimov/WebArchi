@@ -178,6 +178,25 @@ public class ProjectController {
         return projects.listAudit(id, userId, limit);
     }
 
+    @GetMapping("/{id}/embed")
+    public Map<String, Object> embedSettings(@RequestAttribute(AuthFilter.ATTR_USER_ID) UUID userId,
+                                            @PathVariable UUID id) {
+        return projects.getEmbedSettings(id, userId);
+    }
+
+    @PostMapping("/{id}/embed")
+    public Map<String, Object> rotateEmbed(@RequestAttribute(AuthFilter.ATTR_USER_ID) UUID userId,
+                                           @PathVariable UUID id) {
+        return projects.rotateEmbedToken(id, userId);
+    }
+
+    @DeleteMapping("/{id}/embed")
+    public ResponseEntity<Void> revokeEmbed(@RequestAttribute(AuthFilter.ATTR_USER_ID) UUID userId,
+                                            @PathVariable UUID id) {
+        projects.revokeEmbedToken(id, userId);
+        return ResponseEntity.noContent().build();
+    }
+
     @PostMapping("/{id}/invites")
     public InviteCreated createInvite(@RequestAttribute(AuthFilter.ATTR_USER_ID) UUID userId,
                                       @PathVariable UUID id,

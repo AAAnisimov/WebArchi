@@ -1,7 +1,15 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent } from 'react';
 import { elementTypeDef, relationshipTypeDef } from '../model/archimate';
-import type { ModelState } from '../model/state';
+import type {
+  ArchiElement,
+  ArchiRelationship,
+  DiagramView,
+  Folder,
+  ModelState,
+} from '../model/state';
+import { isUndirectedRelationshipType, isValidRelationship } from '../model/validation';
 import type { TreeSelection } from './types';
+import { ContextMenu, type ContextMenuItem } from '../components/ContextMenu';
 import { ArchiIcon } from './icons';
 
 type Tab = 'views' | 'elements' | 'relationships';
@@ -15,6 +23,8 @@ interface ModelExplorerProps {
   onCreateView: () => void;
   onCreateSketchView: () => void;
   onCreateC4View: () => void;
+  onCreateC4FromView?: (viewId: string) => void;
+  onReverseRelationship?: (relationshipId: string) => void;
   onRenameView: (viewId: string, name: string) => void;
   onDeleteView: (viewId: string) => void;
   onCreateFolder: () => void;
@@ -43,6 +53,8 @@ export function ModelExplorer({
   onCreateView,
   onCreateSketchView,
   onCreateC4View,
+  onCreateC4FromView,
+  onReverseRelationship,
   onRenameView,
   onDeleteView,
   onCreateFolder,
@@ -64,6 +76,11 @@ export function ModelExplorer({
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
   const [query, setQuery] = useState('');
   const [flashElementId, setFlashElementId] = useState<string | null>(null);
+  const [contextMenu, setContextMenu] = useState<{
+    x: number;
+    y: number;
+    items: ContextMenuItem[];
+  } | null>(null);
   const explorerContentRef = useRef<HTMLDivElement | null>(null);
   const handledRevealRef = useRef<number | null>(null);
   const scrolledRevealRef = useRef<number | null>(null);
@@ -257,6 +274,175 @@ export function ModelExplorer({
     }
   };
 
+  const openContextMenu = (event: ReactMouseEvent, items: ContextMenuItem[]) => {
+    if (items.length === 0) return;
+    event.preventDefault();
+    event.stopPropagation();
+    setContextMenu({ x: event.clientX, y: event.clientY, items });
+  };
+
+  const renameViewPrompt = (view: DiagramView) => {
+    const next = window.prompt('Название диаграммы', view.name);
+    if (next && next.trim() && next.trim() !== view.name) onRenameView(view.id, next.trim());
+  };
+
+  const deleteViewConfirm = (view: DiagramView) => {
+    if (window.confirm(`Удалить диаграмму «${view.name}»? Элементы модели останутся.`)) {
+      onDeleteView(view.id);
+    }
+  };
+
+  const renameElementPrompt = (element: ArchiElement) => {
+    const next = window.prompt('Название элемента', element.name);
+    if (next && next.trim() && next.trim() !== element.name) onRenameElement(element.id, next.trim());
+  };
+
+  const deleteElementConfirm = (element: ArchiElement) => {
+    if (
+      window.confirm(
+        `Удалить элемент «${element.name}» из модели со всеми связями и представлениями на диаграммах?`,
+      )
+    ) {
+      onDeleteElement(element.id);
+    }
+  };
+
+  const openViewContextMenu = (event: ReactMouseEvent, view: DiagramView) => {
+    const items: ContextMenuItem[] = [
+      { id: 'open', label: 'Открыть', onSelect: () => onOpenView(view.id) },
+    ];
+    if (canEdit) {
+      if ((view.kind ?? 'diagram') === 'diagram' && onCreateC4FromView) {
+        items.push({
+          id: 'create-c4',
+          label: 'Создать C4-представление',
+          onSelect: () => onCreateC4FromView(view.id),
+        });
+      }
+      items.push({
+        id: 'rename',
+        label: 'Переименовать',
+        separatorBefore: items.length > 0,
+        onSelect: () => renameViewPrompt(view),
+      });
+      items.push({
+        id: 'delete',
+        label: 'Удалить диаграмму',
+        danger: true,
+        onSelect: () => deleteViewConfirm(view),
+      });
+    }
+    openContextMenu(event, items);
+  };
+
+  const openElementContextMenu = (event: ReactMouseEvent, element: ArchiElement) => {
+    const items: ContextMenuItem[] = [
+      { id: 'props', label: 'Открыть свойства', onSelect: () => onSelectElement(element.id) },
+    ];
+    if (canEdit) {
+      items.push({
+        id: 'add-to-view',
+        label: 'Добавить на текущую диаграмму',
+        separatorBefore: true,
+        onSelect: () => onAddElementToView(element.id),
+      });
+      items.push({
+        id: 'element-diagram',
+        label: 'Создать диаграмму по элементу',
+        onSelect: () => onCreateElementDiagram(element.id),
+      });
+      items.push({
+        id: 'rename',
+        label: 'Переименовать',
+        separatorBefore: true,
+        onSelect: () => renameElementPrompt(element),
+      });
+      items.push({
+        id: 'delete',
+        label: 'Удалить из модели',
+        danger: true,
+        onSelect: () => deleteElementConfirm(element),
+      });
+    }
+    openContextMenu(event, items);
+  };
+
+  const openRelationshipContextMenu = (event: ReactMouseEvent, relationship: ArchiRelationship) => {
+    const source = model.elements[relationship.sourceId];
+    const target = model.elements[relationship.targetId];
+    const reverseAllowed =
+      Boolean(source && target && onReverseRelationship) &&
+      !isUndirectedRelationshipType(relationship.type) &&
+      isValidRelationship(target?.type, source?.type, relationship.type);
+    const items: ContextMenuItem[] = [
+      {
+        id: 'props',
+        label: 'Открыть свойства',
+        onSelect: () => onSelectRelationship(relationship.id),
+      },
+    ];
+    if (canEdit && reverseAllowed) {
+      items.push({
+        id: 'reverse',
+        label: 'Сменить направление',
+        separatorBefore: true,
+        onSelect: () => onReverseRelationship?.(relationship.id),
+      });
+    }
+    if (canEdit) {
+      items.push({
+        id: 'delete',
+        label: 'Удалить связь из модели',
+        danger: true,
+        separatorBefore: items.length > 0,
+        onSelect: () => {
+          if (window.confirm('Удалить связь из модели (на всех диаграммах)?')) {
+            onDeleteRelationship(relationship.id);
+          }
+        },
+      });
+    }
+    openContextMenu(event, items);
+  };
+
+  const openFolderContextMenu = (event: ReactMouseEvent, folder: Folder) => {
+    if (!canEdit) return;
+    openContextMenu(event, [
+      {
+        id: 'rename',
+        label: 'Переименовать папку',
+        onSelect: () => promptRenameFolder(folder.id, folder.name),
+      },
+      {
+        id: 'delete',
+        label: 'Удалить папку с содержимым',
+        danger: true,
+        onSelect: () => confirmDeleteFolder(folder.id, folder.name),
+      },
+    ]);
+  };
+
+  const openBackgroundContextMenu = (event: ReactMouseEvent) => {
+    if (!canEdit) return;
+    const items: ContextMenuItem[] = [];
+    if (activeTab === 'views') {
+      items.push({ id: 'create-view', label: 'Создать диаграмму', onSelect: onCreateView });
+      items.push({ id: 'create-sketch', label: 'Создать Sketch', onSelect: onCreateSketchView });
+      if (canCreateC4) {
+        items.push({ id: 'create-c4', label: 'Создать C4-представление', onSelect: onCreateC4View });
+      }
+    } else if (activeTab === 'elements') {
+      items.push({ id: 'create-element', label: 'Создать элемент', onSelect: onCreateElement });
+    }
+    items.push({
+      id: 'create-folder',
+      label: 'Создать папку',
+      separatorBefore: items.length > 0,
+      onSelect: onCreateFolder,
+    });
+    openContextMenu(event, items);
+  };
+
   const indent = (depth: number) => ({ paddingLeft: `${8 + depth * 14}px` });
 
   const renderItem = (id: string, depth: number) => {
@@ -269,6 +455,7 @@ export function ModelExplorer({
           className={`tree-item${view.id === currentViewId ? ' current' : ''}`}
           style={indent(depth)}
           onClick={() => onOpenView(view.id)}
+          onContextMenu={(event) => openViewContextMenu(event, view)}
           title={
             view.kind === 'sketch'
               ? 'Открыть Sketch-диаграмму'
@@ -338,6 +525,7 @@ export function ModelExplorer({
           data-tree-id={element.id}
           style={indent(depth)}
           onClick={() => onSelectElement(element.id)}
+          onContextMenu={(event) => openElementContextMenu(event, element)}
           onDoubleClick={() => canEdit && onAddElementToView(element.id)}
           title={canEdit ? `${def.label}. Двойной клик — добавить на текущую диаграмму` : def.label}
         >
@@ -419,6 +607,7 @@ export function ModelExplorer({
         className={`tree-item${selected ? ' selected' : ''}`}
         style={indent(depth)}
         onClick={() => onSelectRelationship(relationship.id)}
+        onContextMenu={(event) => openRelationshipContextMenu(event, relationship)}
         title={`${def.label}: ${source?.name ?? '?'} → ${target?.name ?? '?'}`}
       >
         <span className="tree-item-label">
@@ -470,6 +659,7 @@ export function ModelExplorer({
           className={`folder-row${isSelected ? ' selected' : ''}`}
           style={indent(depth)}
           onClick={() => onSelectFolder(folderId)}
+          onContextMenu={(event) => openFolderContextMenu(event, folder)}
           onDoubleClick={(e) => {
             e.stopPropagation();
             toggleFolder(folderId);
@@ -581,7 +771,11 @@ export function ModelExplorer({
         )}
       </div>
 
-      <div className="explorer-content" ref={explorerContentRef}>
+      <div
+        className="explorer-content"
+        ref={explorerContentRef}
+        onContextMenu={(event) => openBackgroundContextMenu(event)}
+      >
         {canEdit && (
           <div className="explorer-actions">
             {activeTab === 'elements' && (
@@ -656,6 +850,14 @@ export function ModelExplorer({
           )}
         </div>
       </div>
+      {contextMenu && (
+        <ContextMenu
+          x={contextMenu.x}
+          y={contextMenu.y}
+          items={contextMenu.items}
+          onClose={() => setContextMenu(null)}
+        />
+      )}
     </div>
   );
 }

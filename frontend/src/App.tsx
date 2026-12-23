@@ -5,6 +5,7 @@ import { LoginPage } from './pages/LoginPage';
 import { ProjectsPage } from './pages/ProjectsPage';
 import { EditorPage } from './pages/EditorPage';
 import { InvitePage } from './pages/InvitePage';
+import { EmbedPage } from './pages/EmbedPage';
 
 function RequireAuth({ children }: { children: ReactNode }) {
   const { user, loading } = useAuth();
@@ -46,6 +47,7 @@ export default function App() {
           </RequireAuth>
         }
       />
+      <Route path="/embed/:token" element={<EmbedPage />} />
       <Route path="/" element={<Navigate to="/projects" replace />} />
       <Route path="*" element={<Navigate to="/projects" replace />} />
     </Routes>

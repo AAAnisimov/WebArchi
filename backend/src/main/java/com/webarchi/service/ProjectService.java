@@ -7,6 +7,7 @@ import com.webarchi.model.ArchiMateXml;
 import com.webarchi.model.ModelIds;
 import com.webarchi.model.ModelOps;
 import com.webarchi.repo.EditorStateRepository;
+import com.webarchi.repo.EmbedRepository;
 import com.webarchi.repo.InviteRepository;
 import com.webarchi.repo.InviteRepository.InviteRow;
 import com.webarchi.repo.ModelOpRepository;
@@ -55,6 +56,9 @@ public class ProjectService {
     public record AcceptedInvite(UUID projectId, String projectName, String role) {
     }
 
+    public record EmbedSnapshot(UUID projectId, String projectName, JsonNode model, long seq) {
+    }
+
     private final ProjectRepository projects;
     private final UserRepository users;
     private final InviteRepository invites;
@@ -64,10 +68,12 @@ public class ProjectService {
     private final ModelOpRepository ops;
     private final ProjectModelRepository models;
     private final EditorStateRepository editorStates;
+    private final EmbedRepository embedTokens;
 
     public ProjectService(ProjectRepository projects, UserRepository users, InviteRepository invites,
                           RoomManager rooms, ObjectMapper mapper, AuditService audit, ModelOpRepository ops,
-                          ProjectModelRepository models, EditorStateRepository editorStates) {
+                          ProjectModelRepository models, EditorStateRepository editorStates,
+                          EmbedRepository embedTokens) {
         this.projects = projects;
         this.users = users;
         this.invites = invites;
@@ -77,6 +83,7 @@ public class ProjectService {
         this.ops = ops;
         this.models = models;
         this.editorStates = editorStates;
+        this.embedTokens = embedTokens;
     }
 
     @Transactional
@@ -331,6 +338,44 @@ public class ProjectService {
             return List.of();
         }
         return users.searchByUsername(q, 10);
+    }
+
+    // ------------------------------------------------------------------ Confluence/iframe embeds
+
+    public Map<String, Object> getEmbedSettings(UUID projectId, UUID actorId) {
+        requireOwner(projectId, actorId);
+        Map<String, Object> result = new LinkedHashMap<>();
+        embedTokens.findByProject(projectId).ifPresent(row -> result.put("token", row.token()));
+        return result;
+    }
+
+    @Transactional
+    public Map<String, Object> rotateEmbedToken(UUID projectId, UUID actorId) {
+        requireOwner(projectId, actorId);
+        String token = UUID.randomUUID().toString().replace("-", "");
+        embedTokens.upsert(projectId, token, actorId);
+        audit.record(projectId, actorId, "embed.token.rotated");
+        return Map.of("token", token);
+    }
+
+    @Transactional
+    public void revokeEmbedToken(UUID projectId, UUID actorId) {
+        requireOwner(projectId, actorId);
+        if (embedTokens.deleteByProject(projectId) > 0) {
+            audit.record(projectId, actorId, "embed.token.revoked");
+        }
+    }
+
+    /** Public read-only snapshot addressed by an unguessable embed token. */
+    public EmbedSnapshot getEmbedSnapshot(String token) {
+        if (token == null || token.isBlank()) {
+            throw ApiException.notFound("Встроенное представление не найдено");
+        }
+        EmbedRepository.EmbedTokenRow row = embedTokens.findByToken(token)
+                .orElseThrow(() -> ApiException.notFound("Встроенное представление не найдено или отключено"));
+        ProjectRow project = requireProject(row.projectId());
+        JsonNode model = models.loadModel(project.id(), project.name());
+        return new EmbedSnapshot(project.id(), project.name(), model, project.seq());
     }
 
     /** Returns the caller's role in the project or throws 403/404. */

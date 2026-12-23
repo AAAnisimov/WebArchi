@@ -13,6 +13,7 @@ import { useAuth } from '../auth';
 import { ChangePasswordModal } from '../components/ChangePasswordModal';
 import { ConnectionTypeModal } from '../editor/ConnectionTypeModal';
 import { CreateElementDiagramModal } from '../editor/CreateElementDiagramModal';
+import { EmbedModal } from '../components/EmbedModal';
 import { CreateElementModal } from '../editor/CreateElementModal';
 import { DeleteConnectionModal } from '../editor/DeleteConnectionModal';
 import { AuditModal } from '../editor/AuditModal';
@@ -23,6 +24,7 @@ import { Inspector } from '../editor/Inspector';
 import { MembersModal } from '../editor/MembersModal';
 import { ModelExplorer } from '../editor/ModelExplorer';
 import { Palette } from '../editor/Palette';
+import { WindowManager } from '../editor/WindowManager';
 import type { ConnectionRequest, Size, TreeSelection, Viewport } from '../editor/types';
 import {
   DEFAULT_NODE_HEIGHT,
@@ -54,6 +56,7 @@ import {
   duplicateNodes,
   findNodeForElement,
   nextElementName,
+  reverseRelationshipDirection,
 } from '../model/actions';
 import { emptyModel } from '../model/state';
 import { validateModel, type ValidationIssue } from '../model/modelValidation';
@@ -118,6 +121,7 @@ export function EditorPage() {
   const [showPassword, setShowPassword] = useState(false);
   const [showAudit, setShowAudit] = useState(false);
   const [showValidation, setShowValidation] = useState(false);
+  const [showEmbed, setShowEmbed] = useState(false);
   const [showCreateElement, setShowCreateElement] = useState(false);
   const [createElementFolderId, setCreateElementFolderId] = useState<string | null>(null);
   const [elementDiagramTargetId, setElementDiagramTargetId] = useState<string | null>(null);
@@ -439,16 +443,18 @@ export function EditorPage() {
     }
   };
 
-  const handleCreateC4View = () => {
-    if (!store || !view) {
-      notify('Откройте обычную диаграмму ArchiMate, из которой нужно создать C4-представление');
+  const handleCreateC4FromView = (sourceViewId: string) => {
+    if (!store) return;
+    const sourceView = model.views[sourceViewId];
+    if (!sourceView) {
+      notify('Диаграмма не найдена');
       return;
     }
-    if ((view.kind ?? 'diagram') !== 'diagram') {
+    if ((sourceView.kind ?? 'diagram') !== 'diagram') {
       notify('C4-представление создаётся из обычной диаграммы ArchiMate');
       return;
     }
-    const result = createC4View(model, view.id);
+    const result = createC4View(model, sourceViewId);
     if (!result) {
       notify('На диаграмме нет элементов ArchiMate для C4-представления');
       return;
@@ -470,6 +476,14 @@ export function EditorPage() {
         `C4-представление создано: объектов ${result.nodeCount}, связей ${result.edgeCount}`,
       );
     }
+  };
+
+  const handleCreateC4View = () => {
+    if (!view) {
+      notify('Откройте обычную диаграмму ArchiMate, из которой нужно создать C4-представление');
+      return;
+    }
+    handleCreateC4FromView(view.id);
   };
 
   const handleOpenCreateElement = () => {
@@ -687,7 +701,7 @@ export function EditorPage() {
     }
   };
 
-  const handleDuplicateSelection = () => {
+  const handleDuplicateSelection = (explicitNodeIds?: string[]) => {
     if (!store) return;
     if (!view || !currentViewId) {
       notify('Создайте или откройте диаграмму');
@@ -697,7 +711,7 @@ export function EditorPage() {
       notify('Проект открыт в режиме просмотра');
       return;
     }
-    const selectedNodeIds = selection.filter((selectedId) => view.nodes?.[selectedId]);
+    const selectedNodeIds = (explicitNodeIds ?? selection).filter((selectedId) => view.nodes?.[selectedId]);
     if (selectedNodeIds.length === 0) {
       notify('Выберите объекты на диаграмме для дублирования');
       return;
@@ -898,10 +912,21 @@ export function EditorPage() {
     }
   };
 
-  const handleRemoveFromDiagram = () => {
+  const handleReverseRelationship = (relationshipId: string) => {
+    if (!store) return;
+    const primitives = reverseRelationshipDirection(model, relationshipId);
+    if (primitives.length === 0) {
+      notify('Обратное направление недоступно для этих типов объектов');
+      return;
+    }
+    store.submit(primitives, 'Смена направления связи');
+  };
+
+  const handleRemoveFromDiagram = (explicitIds?: string[]) => {
     if (!store || !view || !currentViewId) return;
-    const nodeIds = selection.filter((selectionId) => view.nodes?.[selectionId]);
-    const edgeIds = selection.filter((selectionId) => view.edges?.[selectionId]);
+    const ids = explicitIds ?? selection;
+    const nodeIds = ids.filter((selectionId) => view.nodes?.[selectionId]);
+    const edgeIds = ids.filter((selectionId) => view.edges?.[selectionId]);
     if (edgeIds.length > 0 && nodeIds.length === 0) {
       setPendingEdgeDeletion({ viewId: currentViewId, edgeIds });
       return;
@@ -1413,6 +1438,15 @@ export function EditorPage() {
           {role === 'OWNER' && (
             <button
               className="btn btn-ghost btn-sm"
+              title="Получить iframe-код для встраивания в Confluence"
+              onClick={() => setShowEmbed(true)}
+            >
+              Встроить
+            </button>
+          )}
+          {role === 'OWNER' && (
+            <button
+              className="btn btn-ghost btn-sm"
               title="Журнал действий проекта"
               onClick={() => setShowAudit(true)}
             >
@@ -1438,120 +1472,138 @@ export function EditorPage() {
       </header>
 
       <div className="editor-body">
-        <aside className="sidebar left">
-          <ModelExplorer
-            model={model}
-            currentViewId={currentViewId}
-            activeTab={explorerTab}
-            onTabChange={setExplorerTab}
-            onOpenView={handleOpenView}
-            onCreateView={() => handleCreateView('diagram')}
-            onCreateSketchView={() => handleCreateView('sketch')}
-            onCreateC4View={handleCreateC4View}
-            onRenameView={handleRenameView}
-            onDeleteView={handleDeleteView}
-            onCreateFolder={handleCreateFolder}
-            onRenameFolder={handleRenameFolder}
-            onDeleteFolder={handleDeleteFolder}
-            onSelectFolder={(folderId) => {
-              setTreeSelection({ kind: 'folder', id: folderId });
-              setSelection([]);
-            }}
-            onSelectElement={(elementId) => {
-              setTreeSelection({ kind: 'element', id: elementId });
-              setSelection([]);
-            }}
-            onCreateElement={handleOpenCreateElement}
-            onRenameElement={handleRenameElement}
-            onDeleteElement={handleDeleteElementFromModel}
-            onCreateElementDiagram={handleOpenElementDiagram}
-            onAddElementToView={handleAddElementToView}
-            onSelectRelationship={(relationshipId) => {
-              setTreeSelection({ kind: 'relationship', id: relationshipId });
-              setSelection([]);
-            }}
-            onDeleteRelationship={handleDeleteRelationship}
-            treeSelection={treeSelection}
-            revealElement={treeReveal}
-            canEdit={canEdit}
-          />
-          <Palette
-            armedRelType={armedRelType}
-            onArmRelType={handleArmRelType}
-            onAddElement={handleAddElement}
-            onAddNote={handleAddNote}
-            onAddGroup={handleAddGroup}
-            onAddSticky={handleAddSticky}
-            onAddSketchActor={handleAddSketchActor}
-            onAddImage={(file) => void handleAddImage(file)}
-            viewKind={
-              view?.kind === 'sketch' ? 'sketch' : view?.kind === 'c4' ? 'c4' : 'diagram'
-            }
-            viewpoint={
-              view?.kind === 'sketch' || view?.kind === 'c4' ? undefined : view?.viewpoint
-            }
-            disabled={!view || !canEdit}
-            canEdit={canEdit}
-          />
-        </aside>
-
-        <main className="canvas-area">
-          {view ? (
-            <Canvas
-              store={store}
-              view={view}
-              model={model}
-              viewport={viewport}
-              onViewportChange={handleViewportChange}
-              onSizeChange={setCanvasSize}
-              selection={selection}
-              onSelectionChange={handleCanvasSelection}
-              armedRelType={armedRelType}
-              connectSourceId={connectSourceId}
-              onConnectSourceChange={setConnectSourceId}
-              onRequestConnection={handleRequestConnection}
-              onRelationCreated={() => setArmedRelType(null)}
-              onNotice={notify}
-              readOnly={!canEdit}
-            />
-          ) : (
-            <div className="canvas-placeholder">
-              <h3>Нет открытой диаграммы</h3>
-              <p className="muted">Создайте диаграмму, чтобы добавлять элементы и связи.</p>
-              {canEdit && (
-                <button className="btn btn-primary" onClick={() => handleCreateView()}>
-                  + Создать диаграмму
-                </button>
+        <WindowManager
+          center={(
+            <main className="canvas-area">
+              {view ? (
+                <Canvas
+                  store={store}
+                  view={view}
+                  model={model}
+                  viewport={viewport}
+                  onViewportChange={handleViewportChange}
+                  onSizeChange={setCanvasSize}
+                  selection={selection}
+                  onSelectionChange={handleCanvasSelection}
+                  armedRelType={armedRelType}
+                  connectSourceId={connectSourceId}
+                  onConnectSourceChange={setConnectSourceId}
+                  onRequestConnection={handleRequestConnection}
+                  onRelationCreated={() => setArmedRelType(null)}
+                  onNotice={notify}
+                  onDuplicateNodes={(nodeIds) => handleDuplicateSelection(nodeIds)}
+                  onRemoveObjects={(ids) => handleRemoveFromDiagram(ids)}
+                  onFindInElementTree={handleFindElementInTree}
+                  onCreateElementDiagram={handleOpenElementDiagram}
+                  onDeleteElementFromModel={handleDeleteElementFromModel}
+                  onReverseRelationship={handleReverseRelationship}
+                  readOnly={!canEdit}
+                />
+              ) : (
+                <div className="canvas-placeholder">
+                  <h3>Нет открытой диаграммы</h3>
+                  <p className="muted">Создайте диаграмму, чтобы добавлять элементы и связи.</p>
+                  {canEdit && (
+                    <button className="btn btn-primary" onClick={() => handleCreateView()}>
+                      + Создать диаграмму
+                    </button>
+                  )}
+                </div>
               )}
-            </div>
+              <div className="statusbar">
+                <span className="statusbar-hint">{hint}</span>
+                <span className="statusbar-zoom">{Math.round(viewport.k * 100)}%</span>
+              </div>
+            </main>
           )}
-          <div className="statusbar">
-            <span className="statusbar-hint">{hint}</span>
-            <span className="statusbar-zoom">{Math.round(viewport.k * 100)}%</span>
-          </div>
-        </main>
-
-        <aside className="sidebar right">
-          <Inspector
-            store={store}
-            model={model}
-            view={view}
-            currentViewId={currentViewId}
-            selection={selection}
-            treeSelection={treeSelection}
-            canEdit={canEdit}
-            onAddElementToView={handleAddElementToView}
-            onCreateElementDiagram={handleOpenElementDiagram}
-            onFindInElementTree={handleFindElementInTree}
-            onRemoveFromDiagram={handleRemoveFromDiagram}
-            onDuplicateSelection={handleDuplicateSelection}
-            onDeleteElementFromModel={handleDeleteElementFromModel}
-            onDeleteRelationship={handleDeleteRelationship}
-            onDeleteView={handleDeleteView}
-            onDeleteFolder={handleDeleteFolder}
-            onNotice={notify}
-          />
-        </aside>
+          renderWindow={(windowId) => {
+            if (windowId === 'model') {
+              return (
+                <ModelExplorer
+                  model={model}
+                  currentViewId={currentViewId}
+                  activeTab={explorerTab}
+                  onTabChange={setExplorerTab}
+                  onOpenView={handleOpenView}
+                  onCreateView={() => handleCreateView('diagram')}
+                  onCreateSketchView={() => handleCreateView('sketch')}
+                  onCreateC4View={handleCreateC4View}
+                  onCreateC4FromView={handleCreateC4FromView}
+                  onReverseRelationship={handleReverseRelationship}
+                  onRenameView={handleRenameView}
+                  onDeleteView={handleDeleteView}
+                  onCreateFolder={handleCreateFolder}
+                  onRenameFolder={handleRenameFolder}
+                  onDeleteFolder={handleDeleteFolder}
+                  onSelectFolder={(folderId) => {
+                    setTreeSelection({ kind: 'folder', id: folderId });
+                    setSelection([]);
+                  }}
+                  onSelectElement={(elementId) => {
+                    setTreeSelection({ kind: 'element', id: elementId });
+                    setSelection([]);
+                  }}
+                  onCreateElement={handleOpenCreateElement}
+                  onRenameElement={handleRenameElement}
+                  onDeleteElement={handleDeleteElementFromModel}
+                  onCreateElementDiagram={handleOpenElementDiagram}
+                  onAddElementToView={handleAddElementToView}
+                  onSelectRelationship={(relationshipId) => {
+                    setTreeSelection({ kind: 'relationship', id: relationshipId });
+                    setSelection([]);
+                  }}
+                  onDeleteRelationship={handleDeleteRelationship}
+                  treeSelection={treeSelection}
+                  revealElement={treeReveal}
+                  canEdit={canEdit}
+                />
+              );
+            }
+            if (windowId === 'palette') {
+              return (
+                <Palette
+                  armedRelType={armedRelType}
+                  onArmRelType={handleArmRelType}
+                  onAddElement={handleAddElement}
+                  onAddNote={handleAddNote}
+                  onAddGroup={handleAddGroup}
+                  onAddSticky={handleAddSticky}
+                  onAddSketchActor={handleAddSketchActor}
+                  onAddImage={(file) => void handleAddImage(file)}
+                  viewKind={
+                    view?.kind === 'sketch' ? 'sketch' : view?.kind === 'c4' ? 'c4' : 'diagram'
+                  }
+                  viewpoint={
+                    view?.kind === 'sketch' || view?.kind === 'c4' ? undefined : view?.viewpoint
+                  }
+                  disabled={!view || !canEdit}
+                  canEdit={canEdit}
+                />
+              );
+            }
+            return (
+              <Inspector
+                store={store}
+                model={model}
+                view={view}
+                currentViewId={currentViewId}
+                selection={selection}
+                treeSelection={treeSelection}
+                canEdit={canEdit}
+                onAddElementToView={handleAddElementToView}
+                onCreateElementDiagram={handleOpenElementDiagram}
+                onFindInElementTree={handleFindElementInTree}
+                onRemoveFromDiagram={() => handleRemoveFromDiagram()}
+                onDuplicateSelection={() => handleDuplicateSelection()}
+                onDeleteElementFromModel={handleDeleteElementFromModel}
+                onDeleteRelationship={handleDeleteRelationship}
+                onDeleteView={handleDeleteView}
+                onDeleteFolder={handleDeleteFolder}
+                onNotice={notify}
+              />
+            );
+          }}
+        />
       </div>
 
       {showCreateElement && (
@@ -1590,6 +1642,13 @@ export function EditorPage() {
       )}
       {showPassword && <ChangePasswordModal onClose={() => setShowPassword(false)} />}
       {showAudit && <AuditModal projectId={details.project.id} onClose={() => setShowAudit(false)} />}
+      {showEmbed && details && (
+        <EmbedModal
+          projectId={details.project.id}
+          currentViewId={currentViewId}
+          onClose={() => setShowEmbed(false)}
+        />
+      )}
       {showValidation && (
         <ValidationModal
           model={model}

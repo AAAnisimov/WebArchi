@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
+import { useEffect, useRef, useState, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from 'react';
 import type { EditorStore } from '../collab/editorStore';
 import { LAYER_BY_ID, elementTypeDef, relationshipTypeDef } from '../model/archimate';
 import { canNestNodes, collectNodeDescendants, createRelationship, syncContainment } from '../model/actions';
@@ -42,7 +42,12 @@ import {
 } from '../model/edgeRouting';
 import type { Primitive } from '../model/ops';
 import type { AnchorSide, DiagramEdge, DiagramNode, DiagramView, ModelState, Point } from '../model/state';
-import { isValidRelationship, relationshipOrientation } from '../model/validation';
+import {
+  isUndirectedRelationshipType,
+  isValidRelationship,
+  relationshipOrientation,
+} from '../model/validation';
+import { ContextMenu, type ContextMenuItem } from '../components/ContextMenu';
 import { ArchiIcon } from './icons';
 import type { ConnectionRequest, Size, Viewport } from './types';
 
@@ -61,6 +66,12 @@ interface CanvasProps {
   onRequestConnection: (request: ConnectionRequest) => void;
   onRelationCreated: () => void;
   onNotice: (message: string) => void;
+  onDuplicateNodes?: (nodeIds: string[]) => void;
+  onRemoveObjects?: (ids: string[]) => void;
+  onFindInElementTree?: (elementId: string) => void;
+  onCreateElementDiagram?: (elementId: string) => void;
+  onDeleteElementFromModel?: (elementId: string) => void;
+  onReverseRelationship?: (relationshipId: string) => void;
   readOnly: boolean;
 }
 
@@ -155,9 +166,20 @@ export function Canvas({
   onRequestConnection,
   onRelationCreated,
   onNotice,
+  onDuplicateNodes,
+  onRemoveObjects,
+  onFindInElementTree,
+  onCreateElementDiagram,
+  onDeleteElementFromModel,
+  onReverseRelationship,
   readOnly,
 }: CanvasProps) {
   const wrapRef = useRef<HTMLDivElement | null>(null);
+  const [contextMenu, setContextMenu] = useState<{
+    x: number;
+    y: number;
+    items: ContextMenuItem[];
+  } | null>(null);
   const svgRef = useRef<SVGSVGElement | null>(null);
   const viewportRef = useRef(viewport);
   const onViewportChangeRef = useRef(onViewportChange);
@@ -1083,6 +1105,7 @@ export function Canvas({
       transform: `translate(${rect.x} ${rect.y})`,
       className: `diagram-node${selected ? ' selected' : ''}${dragging ? ' dragging' : ''}`,
       onPointerDown: (event: ReactPointerEvent<SVGGElement>) => onNodePointerDown(event, node.id),
+      onContextMenu: (event: ReactMouseEvent<SVGGElement>) => openNodeContextMenu(event, node),
     };
     const nodeStrokeWidth = node.lineWidth != null ? Math.max(1, node.lineWidth) : 1.4;
     const fillOpacity = node.alpha != null ? Math.max(0, Math.min(1, node.alpha / 255)) : undefined;
@@ -1515,10 +1538,10 @@ export function Canvas({
     onViewportChange({ x, y, k });
   };
 
-  const handleAutoRoute = () => {
+  const handleAutoRoute = (explicitTargets?: DiagramEdge[]) => {
     if (readOnly) return;
     const selectedEdges = edges.filter((edge) => selection.includes(edge.id));
-    const targets = selectedEdges.length > 0 ? selectedEdges : edges;
+    const targets = explicitTargets ?? (selectedEdges.length > 0 ? selectedEdges : edges);
     if (targets.length === 0) {
       onNotice('На диаграмме нет связей для трассировки');
       return;
@@ -1898,6 +1921,134 @@ export function Canvas({
     }
   };
 
+  const openNodeContextMenu = (event: ReactMouseEvent<SVGGElement>, node: DiagramNode) => {
+    event.preventDefault();
+    event.stopPropagation();
+    if (!selection.includes(node.id)) onSelectionChange([node.id]);
+    const kind = node.kind ?? 'element';
+    const element = node.elementId ? model.elements[node.elementId] : undefined;
+    const items: ContextMenuItem[] = [];
+    if (element && onFindInElementTree) {
+      items.push({
+        id: 'find',
+        label: 'Найти в дереве',
+        onSelect: () => onFindInElementTree(element.id),
+      });
+    }
+    if (!readOnly) {
+      if (element) {
+        items.push({
+          id: 'element-diagram',
+          label: 'Создать диаграмму по элементу',
+          onSelect: () => onCreateElementDiagram?.(element.id),
+        });
+      }
+      items.push({
+        id: 'duplicate',
+        label: 'Дублировать',
+        shortcut: 'Ctrl+D',
+        separatorBefore: items.length > 0,
+        onSelect: () => onDuplicateNodes?.([node.id]),
+      });
+      items.push({
+        id: 'remove',
+        label: kind === 'group' ? 'Убрать с диаграммы (с вложенными)' : 'Убрать с диаграммы',
+        onSelect: () => {
+          if (kind === 'group' && !window.confirm('Убрать группу с диаграммы вместе с вложенными объектами?')) {
+            return;
+          }
+          onRemoveObjects?.([node.id]);
+        },
+      });
+      if (element) {
+        items.push({
+          id: 'delete-model',
+          label: 'Удалить из модели',
+          danger: true,
+          onSelect: () => {
+            if (
+              window.confirm(
+                `Удалить элемент «${element.name}» из модели со всеми связями и представлениями на диаграммах?`,
+              )
+            ) {
+              onDeleteElementFromModel?.(element.id);
+            }
+          },
+        });
+      }
+    }
+    if (items.length === 0) return;
+    setContextMenu({ x: event.clientX, y: event.clientY, items });
+  };
+
+  const openEdgeContextMenu = (event: ReactMouseEvent<SVGGElement>, edge: DiagramEdge) => {
+    event.preventDefault();
+    event.stopPropagation();
+    if (!selection.includes(edge.id)) onSelectionChange([edge.id]);
+    const relation = edge.relationshipId ? model.relationships[edge.relationshipId] : undefined;
+    const source = relation ? model.elements[relation.sourceId] : undefined;
+    const target = relation ? model.elements[relation.targetId] : undefined;
+    const items: ContextMenuItem[] = [];
+    if (
+      !readOnly &&
+      relation &&
+      source &&
+      target &&
+      !isUndirectedRelationshipType(relation.type) &&
+      isValidRelationship(target.type, source.type, relation.type)
+    ) {
+      items.push({
+        id: 'reverse',
+        label: 'Сменить направление',
+        onSelect: () => onReverseRelationship?.(relation.id),
+      });
+    }
+    if (!readOnly) {
+      items.push({
+        id: 'route',
+        label: 'Автотрассировка связи',
+        separatorBefore: items.length > 0,
+        onSelect: () => handleAutoRoute([edge]),
+      });
+      items.push({
+        id: 'remove-edge',
+        label: 'Убрать или удалить связь…',
+        danger: true,
+        onSelect: () => onRemoveObjects?.([edge.id]),
+      });
+    }
+    if (items.length === 0) return;
+    setContextMenu({ x: event.clientX, y: event.clientY, items });
+  };
+
+  const openCanvasContextMenu = (event: ReactMouseEvent<SVGSVGElement>) => {
+    event.preventDefault();
+    const items: ContextMenuItem[] = [
+      { id: 'fit', label: 'Вписать диаграмму', onSelect: fitView },
+      {
+        id: 'route-all',
+        label: 'Автотрассировка всех связей',
+        disabled: readOnly || edges.length === 0,
+        onSelect: () => handleAutoRoute(edges),
+      },
+      {
+        id: 'clear-selection',
+        label: 'Снять выделение',
+        separatorBefore: true,
+        disabled: selection.length === 0,
+        onSelect: () => onSelectionChange([]),
+      },
+      {
+        id: 'png',
+        label: 'Скачать PNG',
+        separatorBefore: true,
+        onSelect: () => void handleExportPng(),
+      },
+      { id: 'svg', label: 'Скачать SVG', onSelect: handleExportSvg },
+    ];
+    setContextMenu({ x: event.clientX, y: event.clientY, items });
+  };
+
   const renderEdge = ({ edge, points }: { edge: DiagramEdge; points: Point[] }) => {
 
             const relation = edge.relationshipId ? model.relationships[edge.relationshipId] : undefined;
@@ -1929,7 +2080,11 @@ export function Canvas({
             const stroke = selected ? '#2563eb' : (edge.lineColor ?? (c4 ? '#6b7280' : '#3f4756'));
             const edgeLabel = c4 ? c4RelationshipLabel(relation) : relation?.name?.trim() ?? '';
             return (
-              <g key={edge.id} className="diagram-edge">
+              <g
+                key={edge.id}
+                className="diagram-edge"
+                onContextMenu={(event) => openEdgeContextMenu(event, edge)}
+              >
                 <path
                   d={path}
                   fill="none"
@@ -2010,7 +2165,7 @@ export function Canvas({
         onPointerUp={onPointerUp}
         onPointerCancel={onPointerUp}
         onPointerLeave={onPointerLeave}
-        onContextMenu={(e) => e.preventDefault()}
+        onContextMenu={(e) => openCanvasContextMenu(e)}
       >
         <defs>
           <pattern
@@ -2350,7 +2505,7 @@ export function Canvas({
           className="btn btn-sm btn-ghost"
           title="Автотрассировка связей (выделенных или всех): обход объектов, перенос коннекторов, удаление избыточных вложенных композиций/агрегаций, объединение однотипных связей в шину"
           disabled={readOnly || edges.length === 0}
-          onClick={handleAutoRoute}
+          onClick={() => handleAutoRoute()}
         >
           Автотрассировка
         </button>
@@ -2362,6 +2517,14 @@ export function Canvas({
           SVG
         </button>
       </div>
+      {contextMenu && (
+        <ContextMenu
+          x={contextMenu.x}
+          y={contextMenu.y}
+          items={contextMenu.items}
+          onClose={() => setContextMenu(null)}
+        />
+      )}
     </div>
   );
 }

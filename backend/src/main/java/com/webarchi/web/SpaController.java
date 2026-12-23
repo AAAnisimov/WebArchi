@@ -10,7 +10,7 @@ import org.springframework.web.bind.annotation.GetMapping;
 @Controller
 public class SpaController {
 
-    @GetMapping({"/", "/login", "/register", "/projects", "/project/{id}", "/invite/{token}"})
+    @GetMapping({"/", "/login", "/register", "/projects", "/project/{id}", "/invite/{token}", "/embed/{token}"})
     public String index(HttpServletResponse response) {
         response.setHeader("Cache-Control", "no-cache, no-store, must-revalidate");
         response.setHeader("Pragma", "no-cache");
