@@ -137,6 +137,9 @@ if [ "$SKIP_CHECKSUMS" != "1" ]; then
   sha256sum -c SHA256SUMS || fail "Контрольные суммы не совпали"
 fi
 
+ADMIN_PORT="$(env_value APP_ADMIN_PORT)"; ADMIN_PORT="${ADMIN_PORT:-8081}"
+ADMIN_BIND_IP="$(env_value APP_ADMIN_BIND_IP)"; ADMIN_BIND_IP="${ADMIN_BIND_IP:-127.0.0.1}"
+
 if [ "$SKIP_PORTS" != "1" ]; then
   own_running=0
   if docker ps --format '{{.Names}}' | grep -Eq '^webarchi-(app|caddy)$'; then
@@ -147,7 +150,6 @@ if [ "$SKIP_PORTS" != "1" ]; then
   else
     CADDY_HTTP="$(env_value CADDY_HTTP_PORT)"; CADDY_HTTP="${CADDY_HTTP:-8080}"
     CADDY_HTTPS="$(env_value CADDY_HTTPS_PORT)"; CADDY_HTTPS="${CADDY_HTTPS:-8443}"
-    ADMIN_PORT="$(env_value APP_ADMIN_PORT)"; ADMIN_PORT="${ADMIN_PORT:-8081}"
     for port in "$CADDY_HTTP" "$CADDY_HTTPS" "$ADMIN_PORT"; do
       if command -v ss >/dev/null 2>&1; then
         if ss -ltn 2>/dev/null | awk '{print $4}' | grep -Eq "[:.]${port}$"; then
@@ -222,6 +224,13 @@ fi
 printf '\n'
 log "Развёртывание завершено."
 log "Приложение: https://${DOMAIN}"
-log "Admin-порт: 127.0.0.1:${ADMIN_PORT:-8081} (наружу не публикуется)."
-log "SSH-туннель для админки: ssh -L ${ADMIN_PORT:-8081}:127.0.0.1:${ADMIN_PORT:-8081} user@deb-srv"
+if [ "$ADMIN_BIND_IP" = "127.0.0.1" ] || [ "$ADMIN_BIND_IP" = "localhost" ]; then
+  log "Admin-порт: 127.0.0.1:${ADMIN_PORT} (наружу не публикуется)."
+  log "SSH-туннель для админки: ssh -L ${ADMIN_PORT}:127.0.0.1:${ADMIN_PORT} user@deb-srv"
+else
+  ADMIN_HOST="$ADMIN_BIND_IP"
+  if [ "$ADMIN_BIND_IP" = "0.0.0.0" ]; then ADMIN_HOST="<IP-сервера>"; fi
+  log "Админка в локальной сети: http://${ADMIN_HOST}:${ADMIN_PORT}/admin"
+  warn "Admin-порт ${ADMIN_PORT} доступен в локальной сети; не пробрасывайте его на маршрутизаторе в интернет."
+fi
 log "Логи: docker logs -f webarchi-caddy"

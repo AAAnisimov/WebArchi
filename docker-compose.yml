@@ -45,7 +45,7 @@ services:
     ports:
       # App 8080 stays inside the Docker network; Caddy reaches it as app:8080.
       # Private admin UI/API: loopback only, not exposed through the public reverse proxy.
-      - "127.0.0.1:${APP_ADMIN_PORT:-8081}:${APP_ADMIN_PORT:-8081}"
+      - "${APP_ADMIN_BIND_IP:-127.0.0.1}:${APP_ADMIN_PORT:-8081}:${APP_ADMIN_PORT:-8081}"
     restart: unless-stopped
     healthcheck:
       test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8080/actuator/health | grep -q UP"]
