@@ -122,11 +122,11 @@ COMPOSE_FILE=docker-compose.yml:docker-compose.external-db.yml
 # на машине сборки (из корня репозитория)
 docker compose build app
 docker pull caddy:2-alpine
-mkdir -p artifacts/deb-srv
-docker save webarchi-app:latest caddy:2-alpine -o artifacts/deb-srv/webarchi-images.tar
+mkdir -p deployment
+docker save webarchi-app:latest caddy:2-alpine -o deployment/webarchi-images.tar
 cp docker-compose.yml docker-compose.external-db.yml docker-compose.scale.yml \
-   Caddyfile deploy.env .env.example artifacts/deb-srv/
-# дополнительно приложите инструкцию/README и sha256sum файла webarchi-images.tar
+   Caddyfile deploy.env .env.example deployment/
+# каталог deployment/ исключён из git; приложите туда README и SHA256SUMS
 ```
 
 На целевом сервере:

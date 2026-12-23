@@ -29,4 +29,5 @@ Thumbs.db
 .archi-src/
 
 # local transfer bundles (container images, deployment artifacts)
+deployment/
 artifacts/
