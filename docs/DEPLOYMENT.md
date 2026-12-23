@@ -126,15 +126,27 @@ mkdir -p deployment
 docker save webarchi-app:latest caddy:2-alpine -o deployment/webarchi-images.tar
 cp docker-compose.yml docker-compose.external-db.yml docker-compose.scale.yml \
    Caddyfile deploy.env .env.example deployment/
+cp scripts/deploy-deb-srv.sh deployment/deploy.sh
+chmod +x deployment/deploy.sh
 # каталог deployment/ исключён из git; приложите туда README и SHA256SUMS
 ```
 
 На целевом сервере:
 
 ```bash
-docker load -i webarchi-images.tar
-cp .env.example .env    # заполните секреты и параметры БД/домена
-docker compose -f docker-compose.yml -f docker-compose.external-db.yml up -d --no-build
+./deploy.sh --external-db
+# при встроенной БД: ./deploy.sh --local-db
+```
+
+Скрипт проверяет `.env` (JWT, запрет самостоятельной регистрации, режим БД), контрольные
+суммы, занятость портов, загружает образы, запускает compose, ждёт `healthy` приложения и
+проверяет публичный HTTPS. Перед скриптом при необходимости создайте `.env`:
+
+```bash
+cp .env.example .env
+chmod 600 .env
+# заполните JWT_SECRET, параметры БД; при внешней БД укажите COMPOSE_FILE
+./deploy.sh --external-db
 ```
 
 Если БД встроенная, не используйте overlay `docker-compose.external-db.yml`; для внешней БД
