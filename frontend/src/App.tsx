@@ -6,6 +6,7 @@ import { ProjectsPage } from './pages/ProjectsPage';
 import { EditorPage } from './pages/EditorPage';
 import { InvitePage } from './pages/InvitePage';
 import { EmbedPage } from './pages/EmbedPage';
+import { AdminPage } from './pages/AdminPage';
 
 function RequireAuth({ children }: { children: ReactNode }) {
   const { user, loading } = useAuth();
@@ -28,6 +29,14 @@ export default function App() {
         element={
           <RequireAuth>
             <ProjectsPage />
+          </RequireAuth>
+        }
+      />
+      <Route
+        path="/admin"
+        element={
+          <RequireAuth>
+            <AdminPage />
           </RequireAuth>
         }
       />

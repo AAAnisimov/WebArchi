@@ -36,7 +36,12 @@ proxy; база данных не должна быть доступна из и
 git clone <repo-url> webarchi
 cd webarchi
 cp .env.example .env
-# Отредактируйте .env: обязательно задайте свои JWT_SECRET и POSTGRES_PASSWORD
+# Отредактируйте .env:
+#   JWT_SECRET=$(openssl rand -hex 32)   (обязательно, минимум 32 символа)
+#   POSTGRES_PASSWORD=<свой пароль>
+#   APP_ADMIN_USERNAME=admin
+#   APP_ADMIN_PASSWORD=<длинный случайный пароль администратора>
+#   APP_ALLOW_SELF_REGISTRATION=false    (по умолчанию уже false)
 docker compose up -d --build
 ```
 
@@ -110,8 +115,12 @@ COMPOSE_FILE=docker-compose.yml:docker-compose.external-db.yml
 | `SPRING_DATASOURCE_URL` | `jdbc:postgresql://db:5432/webarchi` | JDBC URL; для внешней БД содержит `?currentSchema=...` |
 | `SPRING_DATASOURCE_USERNAME` | `webarchi` | Пользователь БД |
 | `SPRING_DATASOURCE_PASSWORD` | `webarchi` | Пароль БД |
-| `JWT_SECRET` | dev-значение | Ключ подписи JWT; задайте случайную строку не короче 32 символов |
-| `JWT_EXPIRY_HOURS` | `168` | Срок жизни JWT, часы |
+| `JWT_SECRET` | обязателен | Ключ подписи JWT; случайная строка не короче 32 символов (например `openssl rand -hex 32`); приложения/compose не стартуют без него |
+| `JWT_EXPIRY_HOURS` | `24` | Срок жизни JWT, часы |
+| `APP_ALLOW_SELF_REGISTRATION` | `false` | Самостоятельная регистрация; в production должна оставаться `false`, пользователи создаются в админке |
+| `APP_ADMIN_USERNAME` | — | Логин bootstrap-администратора для нового развёртывания |
+| `APP_ADMIN_PASSWORD` | — | Пароль bootstrap-администратора (не выводится в лог); не короче 8 символов, рекомендуется 16+ |
+| `APP_ADMIN_DISPLAY_NAME` | `Администратор` | Отображаемое имя bootstrap-администратора |
 | `APP_CLUSTER_ENABLED` | `false` | Синхронизация нескольких экземпляров через PostgreSQL `LISTEN/NOTIFY` |
 | `LOGIN_MAX_FAILURES` | `10` | Неудачных попыток входа до блокировки |
 | `LOGIN_WINDOW_MINUTES` | `5` | Окно подсчёта попыток входа |
@@ -146,6 +155,7 @@ server {
 
     ssl_certificate     /etc/letsencrypt/live/archi.example.com/fullchain.pem;
     ssl_certificate_key /etc/letsencrypt/live/archi.example.com/privkey.pem;
+    add_header Strict-Transport-Security "max-age=31536000; includeSubDomains" always;
 
     client_max_body_size 25m; # импорт .archimate/zip с изображениями
 
@@ -206,9 +216,12 @@ docker compose -f docker-compose.yml -f docker-compose.external-db.yml -f docker
 ## 7. Миграции и обновление
 
 Flyway применяет миграции автоматически при старте приложения. В репозитории миграции
-`V1`–`V8`; актуальная схема включает нормализованные таблицы модели (`project_*`), журнал
-операций `model_ops`, аудит `audit_log`, per-user состояние редактора `user_editor_state` и
-публичные токены встраивания `project_embed_tokens`.
+`V1`–`V9`; актуальная схема включает нормализованные таблицы модели (`project_*`), журнал
+операций `model_ops`, аудит `audit_log`, per-user состояние редактора `user_editor_state`,
+публичные токены встраивания `project_embed_tokens` и административные признаки
+пользователей (`is_admin`, `disabled`). Миграция `V9` на существующей установке назначает
+самого раннего пользователя администратором, если администратора ещё нет; для новой
+установки задайте `APP_ADMIN_USERNAME`/`APP_ADMIN_PASSWORD`.
 Миграции выполняются в транзакции и не требуют ручного запуска.
 
 Порядок обновления:
@@ -281,14 +294,25 @@ Read-only фрейм доступен по адресу `/embed/{token}` и ис
 
 ## 9. Безопасность
 
-- Обязательно смените `JWT_SECRET` (случайная строка ≥ 32 символов) и пароли БД.
+Подробный аудит, находки и остаточные риски — в [SECURITY.md](SECURITY.md).
+
+- Обязательно задайте случайный `JWT_SECRET` (≥ 32 символов); он обязателен, небезопасного
+  fallback-значения больше нет. Смените пароли БД и администратора.
+- Самостоятельная регистрация отключена (`APP_ALLOW_SELF_REGISTRATION=false`); пользователи
+  создаются в разделе «Администрирование». Не включайте флаг регистрации в production.
+- Для новой установки задайте bootstrap администратора (`APP_ADMIN_USERNAME` /
+  `APP_ADMIN_PASSWORD`) и после первого входа смените пароль при необходимости; после этого
+  переменные bootstrap можно убрать.
 - Не коммитьте `.env`; ограничьте права на файл (`chmod 600 .env`).
-- Публикуйте только reverse proxy с TLS; PostgreSQL держите во внутренней сети, не открывайте
-  порт 5432 наружу.
+- Публикуйте только reverse proxy с TLS и HSTS; PostgreSQL держите во внутренней сети, не
+  открывайте порт 5432 наружу.
 - Не логируйте query string WebSocket (там передаётся JWT).
 - Ограничьте доступ к Docker-сокету и хосту; делайте резервные копии перед обновлениями.
-- Встроенные ограничения: rate limiting входа (10 ошибок / 5 минут), JWT-аутентификация,
-  отзыв токенов при смене пароля, роли `OWNER/EDITOR/VIEWER`, аудит действий владельца.
+- Встроенные ограничения: rate limiting входа (10 ошибок / 5 минут, на экземпляр),
+  JWT-аутентификация, отзыв токенов при смене пароля/отключении пользователя, роли
+  `OWNER/EDITOR/VIEWER`, системный администратор с управлением пользователями, аудит действий
+  владельца и администратора.
+- В Docker-образе приложение работает от непривилегированного пользователя `webarchi`.
 - Используйте отдельного пользователя PostgreSQL с минимально необходимыми правами на схему
   приложения.
 
@@ -302,6 +326,8 @@ Read-only фрейм доступен по адресу `/embed/{token}` и ис
 | 413 при импорте модели | Увеличьте `client_max_body_size` на reverse proxy |
 | 401/403 | Истёк JWT, пользователь не участник проекта, недостаточно прав роли |
 | 429 при входе | Сработал rate limiter; подождите окно `LOGIN_WINDOW_MINUTES` |
+| Нет доступа к «Администрированию» / нет администратора | Проверьте `is_admin` у пользователя; для существующей БД должна была примениться V9 (назначает самого раннего пользователя), для новой — задайте `APP_ADMIN_USERNAME` и `APP_ADMIN_PASSWORD` и перезапустите app |
+| Форма регистрации отсутствует | Это ожидаемо: регистрация отключена; создайте пользователя в админке |
 | После деплоя видна старая версия интерфейса | Обновите страницу; проверьте, что контейнер пересоздан, а reverse proxy не кэширует `index.html` |
 | Растёт размер БД | Проверьте `model_ops`, `audit_log`, `project_images`; настройте `OPS_MAX_AGE_DAYS`/`OPS_MAX_OPS_PER_PROJECT`, при необходимости очистите историю через владельца проекта |
 

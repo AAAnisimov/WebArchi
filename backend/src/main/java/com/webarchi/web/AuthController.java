@@ -31,10 +31,13 @@ public class AuthController {
                                @NotBlank(message = "Укажите пароль") String password) {
     }
 
-    public record UserDto(String id, String username, String displayName) {
+    public record UserDto(String id, String username, String displayName, boolean isAdmin) {
     }
 
     public record AuthResponse(String token, UserDto user) {
+    }
+
+    public record AuthConfig(boolean registrationEnabled) {
     }
 
     public record ChangePasswordRequest(String currentPassword, String newPassword) {
@@ -48,6 +51,11 @@ public class AuthController {
         this.auth = auth;
         this.users = users;
         this.tokens = tokens;
+    }
+
+    @GetMapping("/config")
+    public AuthConfig config() {
+        return new AuthConfig(auth.isRegistrationEnabled());
     }
 
     @PostMapping("/register")
@@ -78,6 +86,6 @@ public class AuthController {
     }
 
     private UserDto toDto(UserRow user) {
-        return new UserDto(user.id().toString(), user.username(), user.displayName());
+        return new UserDto(user.id().toString(), user.username(), user.displayName(), user.isAdmin());
     }
 }

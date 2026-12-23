@@ -18,6 +18,8 @@ RUN mvn -B -q -DskipTests package
 # ---------- Stage 3: runtime ----------
 FROM eclipse-temurin:21-jre-alpine
 WORKDIR /app
-COPY --from=backend-build /app/target/webarchi-backend-0.1.0.jar /app/app.jar
+RUN addgroup -S webarchi && adduser -S -G webarchi webarchi
+COPY --from=backend-build --chown=webarchi:webarchi /app/target/webarchi-backend-0.1.0.jar /app/app.jar
+USER webarchi
 EXPOSE 8080
 ENTRYPOINT ["java", "-XX:MaxRAMPercentage=75", "-jar", "/app/app.jar"]

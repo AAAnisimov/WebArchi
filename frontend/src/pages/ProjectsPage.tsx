@@ -102,6 +102,11 @@ export function ProjectsPage() {
           <span className="user-chip" title={user?.username}>
             {user?.displayName || user?.username}
           </span>
+          {user?.isAdmin && (
+            <button className="btn btn-ghost" onClick={() => navigate('/admin')}>
+              Администрирование
+            </button>
+          )}
           <button className="btn btn-ghost" onClick={() => setShowPassword(true)}>
             Пароль
           </button>

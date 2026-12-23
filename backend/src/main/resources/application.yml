@@ -29,8 +29,16 @@ management:
         include: health
 
 app:
-  jwt-secret: ${JWT_SECRET:dev-only-secret-change-me-in-production-0123456789}
-  jwt-expiry-hours: ${JWT_EXPIRY_HOURS:168}
+  # Required: set JWT_SECRET (>= 32 characters) in the environment; there is no
+  # insecure development fallback for public deployments.
+  jwt-secret: ${JWT_SECRET}
+  jwt-expiry-hours: ${JWT_EXPIRY_HOURS:24}
+  # Self-registration is disabled by default. Users are created in the admin panel.
+  allow-self-registration: ${APP_ALLOW_SELF_REGISTRATION:false}
+  admin-bootstrap:
+    username: ${APP_ADMIN_USERNAME:}
+    password: ${APP_ADMIN_PASSWORD:}
+    display-name: ${APP_ADMIN_DISPLAY_NAME:Администратор}
   cluster:
     # Enable cross-instance sync via PostgreSQL LISTEN/NOTIFY when running several app instances
     enabled: ${APP_CLUSTER_ENABLED:false}

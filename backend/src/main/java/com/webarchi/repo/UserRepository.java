@@ -13,7 +13,8 @@ import java.util.UUID;
 @Repository
 public class UserRepository {
 
-    public record UserRow(UUID id, String username, String displayName, String passwordHash, Instant createdAt) {
+    public record UserRow(UUID id, String username, String displayName, String passwordHash,
+                          Instant createdAt, boolean isAdmin, boolean disabled) {
     }
 
     private static final RowMapper<UserRow> MAPPER = (rs, i) -> new UserRow(
@@ -21,7 +22,9 @@ public class UserRepository {
             rs.getString("username"),
             rs.getString("display_name"),
             rs.getString("password_hash"),
-            rs.getTimestamp("created_at").toInstant());
+            rs.getTimestamp("created_at").toInstant(),
+            rs.getBoolean("is_admin"),
+            rs.getBoolean("disabled"));
 
     private final JdbcTemplate jdbc;
 
@@ -38,8 +41,12 @@ public class UserRepository {
     }
 
     public void insert(UserRow user) {
-        jdbc.update("insert into users(id, username, display_name, password_hash, created_at) values (?, ?, ?, ?, ?)",
-                user.id(), user.username(), user.displayName(), user.passwordHash(), Timestamp.from(user.createdAt()));
+        jdbc.update("""
+                insert into users(id, username, display_name, password_hash, created_at, is_admin, disabled)
+                values (?, ?, ?, ?, ?, ?, ?)
+                """,
+                user.id(), user.username(), user.displayName(), user.passwordHash(),
+                Timestamp.from(user.createdAt()), user.isAdmin(), user.disabled());
     }
 
     public void updatePassword(UUID id, String passwordHash) {
@@ -48,13 +55,45 @@ public class UserRepository {
     }
 
     public Integer getTokenVersion(UUID id) {
-        return jdbc.query("select token_version from users where id = ?",
+        return jdbc.query("select token_version from users where id = ? and disabled = false",
                 (rs, i) -> rs.getInt(1), id).stream().findFirst().orElse(null);
     }
 
     public List<UserRow> searchByUsername(String query, int limit) {
         String pattern = query.toLowerCase().replace("%", "").replace("_", "") + "%";
-        return jdbc.query("select * from users where username like ? order by username limit ?",
+        return jdbc.query("select * from users where username like ? and disabled = false order by username limit ?",
                 MAPPER, pattern, limit);
+    }
+
+    public List<UserRow> listAll() {
+        return jdbc.query("select * from users order by created_at, username", MAPPER);
+    }
+
+    public void updateDisplayName(UUID id, String displayName) {
+        jdbc.update("update users set display_name = ? where id = ?", displayName, id);
+    }
+
+    public void updateAdmin(UUID id, boolean isAdmin) {
+        jdbc.update("update users set is_admin = ? where id = ?", isAdmin, id);
+    }
+
+    public void setDisabled(UUID id, boolean disabled) {
+        jdbc.update("update users set disabled = ?, token_version = token_version + 1 where id = ?",
+                disabled, id);
+    }
+
+    public int countActiveAdmins() {
+        Integer count = jdbc.queryForObject(
+                "select count(*) from users where is_admin = true and disabled = false", Integer.class);
+        return count == null ? 0 : count;
+    }
+
+    public int countOwnedProjects(UUID userId) {
+        Integer count = jdbc.queryForObject("select count(*) from projects where owner_id = ?", Integer.class, userId);
+        return count == null ? 0 : count;
+    }
+
+    public int delete(UUID id) {
+        return jdbc.update("delete from users where id = ?", id);
     }
 }

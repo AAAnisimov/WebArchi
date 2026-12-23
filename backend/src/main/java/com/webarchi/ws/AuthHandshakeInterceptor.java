@@ -59,7 +59,7 @@ public class AuthHandshakeInterceptor implements HandshakeInterceptor {
             }
             UUID userId = parsed.userId();
             UserRow user = users.findById(userId).orElse(null);
-            if (user == null) {
+            if (user == null || user.disabled()) {
                 return reject(response);
             }
             Integer currentVersion = users.getTokenVersion(userId);

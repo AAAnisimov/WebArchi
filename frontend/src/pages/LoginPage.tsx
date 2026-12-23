@@ -1,5 +1,6 @@
-import { useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import { Navigate, useLocation, useNavigate } from 'react-router-dom';
+import { api } from '../api';
 import { useAuth } from '../auth';
 
 export function LoginPage() {
@@ -7,12 +8,30 @@ export function LoginPage() {
   const navigate = useNavigate();
   const location = useLocation();
   const from = (location.state as { from?: string } | null)?.from;
+  const [registrationEnabled, setRegistrationEnabled] = useState(false);
   const [mode, setMode] = useState<'login' | 'register'>('login');
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [displayName, setDisplayName] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    api<{ registrationEnabled: boolean }>('/api/auth/config')
+      .then((config) => {
+        if (!cancelled) {
+          setRegistrationEnabled(Boolean(config.registrationEnabled));
+          if (!config.registrationEnabled) setMode('login');
+        }
+      })
+      .catch(() => {
+        if (!cancelled) setRegistrationEnabled(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   if (user) {
     return <Navigate to={from || '/projects'} replace />;
@@ -92,23 +111,29 @@ export function LoginPage() {
         <button className="btn btn-primary btn-block" type="submit" disabled={busy}>
           {busy ? 'Подождите…' : mode === 'login' ? 'Войти' : 'Создать аккаунт'}
         </button>
-        <div className="auth-switch">
-          {mode === 'login' ? (
-            <>
-              Нет аккаунта?{' '}
-              <button type="button" className="link-btn" onClick={() => setMode('register')}>
-                Зарегистрироваться
-              </button>
-            </>
-          ) : (
-            <>
-              Уже есть аккаунт?{' '}
-              <button type="button" className="link-btn" onClick={() => setMode('login')}>
-                Войти
-              </button>
-            </>
-          )}
-        </div>
+        {registrationEnabled ? (
+          <div className="auth-switch">
+            {mode === 'login' ? (
+              <>
+                Нет аккаунта?{' '}
+                <button type="button" className="link-btn" onClick={() => setMode('register')}>
+                  Зарегистрироваться
+                </button>
+              </>
+            ) : (
+              <>
+                Уже есть аккаунт?{' '}
+                <button type="button" className="link-btn" onClick={() => setMode('login')}>
+                  Войти
+                </button>
+              </>
+            )}
+          </div>
+        ) : (
+          <div className="auth-switch muted small">
+            Самостоятельная регистрация отключена. Учётные записи создаёт администратор.
+          </div>
+        )}
       </form>
     </div>
   );

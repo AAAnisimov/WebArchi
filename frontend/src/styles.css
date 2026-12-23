@@ -2381,3 +2381,86 @@ p {
     border-top: 1px solid var(--border);
   }
 }
+
+/* ---------- Admin panel ---------- */
+
+.admin-brand-badge {
+  margin-left: 8px;
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: #eef2f7;
+  color: #4b5563;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.admin-users-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.admin-user-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 12px 14px;
+  background: #fff;
+  border: 1px solid var(--border);
+  border-radius: 11px;
+}
+
+.admin-user-row.disabled {
+  opacity: 0.65;
+}
+
+.admin-user-main {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.admin-user-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 7px;
+  font-size: 14px;
+}
+
+.admin-user-username {
+  color: #6b7280;
+  font-size: 12.5px;
+}
+
+.admin-user-meta {
+  color: #6b7280;
+  font-size: 12px;
+}
+
+.admin-badge {
+  border-radius: 999px;
+  background: #eef2f7;
+  color: #4b5563;
+  padding: 2px 7px;
+  font-size: 10.5px;
+  font-weight: 700;
+}
+
+.admin-badge-admin {
+  background: #e0ecff;
+  color: #1d4ed8;
+}
+
+.admin-badge-disabled {
+  background: #fef2f2;
+  color: #b91c1c;
+}
+
+.admin-user-actions {
+  flex: none;
+  display: flex;
+  gap: 6px;
+}

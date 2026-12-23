@@ -4,6 +4,7 @@ import com.webarchi.repo.UserRepository;
 import com.webarchi.repo.UserRepository.UserRow;
 import com.webarchi.security.LoginRateLimiter;
 import com.webarchi.security.PasswordHasher;
+import com.webarchi.security.UserRules;
 import com.webarchi.security.TokenService;
 import com.webarchi.web.ApiException;
 import org.springframework.stereotype.Service;
@@ -11,12 +12,9 @@ import org.springframework.stereotype.Service;
 import java.time.Instant;
 import java.util.Optional;
 import java.util.UUID;
-import java.util.regex.Pattern;
 
 @Service
 public class AuthService {
-
-    private static final Pattern USERNAME_PATTERN = Pattern.compile("^[a-z0-9_.-]{3,32}$");
 
     public record AuthResult(String token, UserRow user) {
     }
@@ -26,28 +24,36 @@ public class AuthService {
     private final LoginRateLimiter rateLimiter;
     private final AuditService audit;
     private final RoomManager rooms;
+    private final boolean allowSelfRegistration;
 
     public AuthService(UserRepository users, TokenService tokens, LoginRateLimiter rateLimiter,
-                       AuditService audit, RoomManager rooms) {
+                       AuditService audit, RoomManager rooms,
+                       @org.springframework.beans.factory.annotation.Value("${app.allow-self-registration:false}")
+                       boolean allowSelfRegistration) {
         this.users = users;
         this.tokens = tokens;
         this.rateLimiter = rateLimiter;
         this.audit = audit;
         this.rooms = rooms;
+        this.allowSelfRegistration = allowSelfRegistration;
+    }
+
+    public boolean isRegistrationEnabled() {
+        return allowSelfRegistration;
     }
 
     public AuthResult register(String rawUsername, String password, String rawDisplayName) {
-        String username = normalizeUsername(rawUsername);
-        validatePassword(password);
-        String displayName = rawDisplayName == null || rawDisplayName.isBlank()
-                ? username : rawDisplayName.trim();
-        if (displayName.length() > 128) {
-            throw ApiException.badRequest("Слишком длинное имя");
+        if (!allowSelfRegistration) {
+            throw ApiException.forbidden("Самостоятельная регистрация отключена. Учётные записи создаёт администратор");
         }
+        String username = UserRules.normalizeUsername(rawUsername);
+        UserRules.validatePassword(password);
+        String displayName = UserRules.normalizeDisplayName(rawDisplayName, username);
         if (users.findByUsername(username).isPresent()) {
             throw ApiException.conflict("Пользователь с таким логином уже существует");
         }
-        UserRow user = new UserRow(UUID.randomUUID(), username, displayName, PasswordHasher.hash(password), Instant.now());
+        UserRow user = new UserRow(UUID.randomUUID(), username, displayName, PasswordHasher.hash(password),
+                Instant.now(), false, false);
         try {
             users.insert(user);
         } catch (org.springframework.dao.DuplicateKeyException e) {
@@ -68,6 +74,9 @@ public class AuthService {
         }
         rateLimiter.reset(username);
         UserRow user = found.get();
+        if (user.disabled()) {
+            throw ApiException.unauthorized("Учётная запись отключена администратором");
+        }
         int version = users.getTokenVersion(user.id()) == null ? 0 : users.getTokenVersion(user.id());
         return new AuthResult(tokens.createToken(user.id(), username, version), user);
     }
@@ -75,9 +84,9 @@ public class AuthService {
     public AuthResult changePassword(UUID userId, String currentPassword, String newPassword) {
         UserRow user = requireUser(userId);
         if (!PasswordHasher.verify(currentPassword, user.passwordHash())) {
-            throw ApiException.badRequest("Текущий пароль указан неверно");
+            throw ApiException.unauthorized("Текущий пароль указан неверно");
         }
-        validatePassword(newPassword);
+        UserRules.validatePassword(newPassword);
         if (newPassword.equals(currentPassword)) {
             throw ApiException.badRequest("Новый пароль должен отличаться от текущего");
         }
@@ -89,24 +98,11 @@ public class AuthService {
     }
 
     public UserRow requireUser(UUID userId) {
-        return users.findById(userId)
+        UserRow user = users.findById(userId)
                 .orElseThrow(() -> ApiException.unauthorized("Пользователь не найден"));
-    }
-
-    private static String normalizeUsername(String raw) {
-        String username = raw == null ? "" : raw.trim().toLowerCase();
-        if (!USERNAME_PATTERN.matcher(username).matches()) {
-            throw ApiException.badRequest("Логин: 3-32 символа, латиница, цифры, . _ -");
+        if (user.disabled()) {
+            throw ApiException.unauthorized("Учётная запись отключена администратором");
         }
-        return username;
-    }
-
-    private static void validatePassword(String password) {
-        if (password == null || password.length() < 6) {
-            throw ApiException.badRequest("Пароль должен быть не короче 6 символов");
-        }
-        if (password.length() > 200) {
-            throw ApiException.badRequest("Слишком длинный пароль");
-        }
+        return user;
     }
 }

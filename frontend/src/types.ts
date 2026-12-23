@@ -4,6 +4,16 @@ export interface User {
   id: string;
   username: string;
   displayName: string;
+  isAdmin?: boolean;
+}
+
+export interface AdminUser {
+  id: string;
+  username: string;
+  displayName: string;
+  isAdmin: boolean;
+  disabled: boolean;
+  createdAt: string;
 }
 
 export interface ProjectSummary {

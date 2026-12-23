@@ -36,6 +36,7 @@ public class AuthFilter extends OncePerRequestFilter {
         }
         return path.equals("/api/auth/login")
                 || path.equals("/api/auth/register")
+                || path.equals("/api/auth/config")
                 || path.startsWith("/api/embed/");
     }
 

@@ -12,7 +12,7 @@ import java.util.Base64;
 public final class PasswordHasher {
 
     private static final SecureRandom RANDOM = new SecureRandom();
-    private static final int ITERATIONS = 120_000;
+    private static final int ITERATIONS = 310_000;
     private static final int KEY_LENGTH = 256;
 
     private PasswordHasher() {

@@ -233,6 +233,9 @@ public class ProjectService {
         }
         UserRow target = users.findByUsername(username)
                 .orElseThrow(() -> ApiException.notFound("Пользователь @" + username + " не найден"));
+        if (target.disabled()) {
+            throw ApiException.badRequest("Пользователь отключён администратором");
+        }
         String role = normalizeRole(rawRole);
         Optional<String> current = projects.findRole(projectId, target.id());
         if (current.isPresent() && ROLE_OWNER.equals(current.get())) {
