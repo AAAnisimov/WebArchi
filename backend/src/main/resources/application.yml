@@ -27,6 +27,8 @@ management:
     web:
       exposure:
         include: health
+      discovery:
+        enabled: false
 
 app:
   # Required: set JWT_SECRET (>= 32 characters) in the environment; there is no

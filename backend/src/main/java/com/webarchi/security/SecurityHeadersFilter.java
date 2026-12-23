@@ -25,6 +25,8 @@ public class SecurityHeadersFilter extends OncePerRequestFilter {
         response.setHeader("X-Content-Type-Options", "nosniff");
         response.setHeader("Referrer-Policy", "no-referrer");
         response.setHeader("Permissions-Policy", "camera=(), microphone=(), geolocation=()");
+        // HSTS is honored by browsers only over HTTPS; safe to set on all responses.
+        response.setHeader("Strict-Transport-Security", "max-age=31536000; includeSubDomains");
         String path = request.getRequestURI();
         boolean embed = path.startsWith("/embed/") || path.startsWith("/api/embed/");
         if (embed) {

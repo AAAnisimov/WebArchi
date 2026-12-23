@@ -36,7 +36,8 @@ public class AdminPortFilter extends OncePerRequestFilter {
     @Override
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain chain)
             throws ServletException, IOException {
-        String path = request.getRequestURI();
+        // Collapse duplicate slashes so /api//admin/... cannot bypass the public-port block.
+        String path = request.getRequestURI().replaceAll("/{2,}", "/");
         boolean adminRequest = adminPort > 0 && request.getLocalPort() == adminPort;
         if (adminRequest) {
             request.setAttribute(ATTR_ADMIN_PORT_REQUEST, Boolean.TRUE);
