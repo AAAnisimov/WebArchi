@@ -310,6 +310,7 @@ _Скриншот из автотеста: два пользователя од�
 ```bash
 cp .env.example .env
 # обязательно смените JWT_SECRET и POSTGRES_PASSWORD в .env
+# домен для автоматического HTTPS задаётся в deploy.env (APP_DOMAIN)
 docker compose up --build -d
 ```
 

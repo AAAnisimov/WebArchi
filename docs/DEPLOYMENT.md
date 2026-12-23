@@ -41,6 +41,7 @@ cp .env.example .env
 #   POSTGRES_PASSWORD=<свой пароль>
 #   APP_ADMIN_PORT=8081                  (отдельный admin-порт, проброшен на 127.0.0.1)
 #   APP_ALLOW_SELF_REGISTRATION=false    (по умолчанию уже false)
+#   домен для HTTPS задаётся в deploy.env (APP_DOMAIN=aanisimov.ru)
 docker compose up -d --build
 # На первом запуске откройте admin-порт (через SSH-туннель):
 #   http://127.0.0.1:8081/admin
@@ -107,13 +108,42 @@ COMPOSE_FILE=docker-compose.yml:docker-compose.external-db.yml
 можно изменить в `SPRING_DATASOURCE_URL`; миграции Flyway работают в схеме, указанной в
 `currentSchema`.
 
+### Перенос образа на сервер в локальной сети
+
+Для сервера без доступа к Docker Hub (например, `deb-srv`) можно собрать образ и перенести
+его файлом:
+
+```bash
+# на машине сборки (из корня репозитория)
+docker compose build app
+docker pull caddy:2-alpine
+mkdir -p artifacts/deb-srv
+docker save webarchi-app:latest caddy:2-alpine -o artifacts/deb-srv/webarchi-images.tar
+cp docker-compose.yml docker-compose.external-db.yml docker-compose.scale.yml \
+   Caddyfile deploy.env .env.example artifacts/deb-srv/
+# дополнительно приложите инструкцию/README и sha256sum файла webarchi-images.tar
+```
+
+На целевом сервере:
+
+```bash
+docker load -i webarchi-images.tar
+cp .env.example .env    # заполните секреты и параметры БД/домена
+docker compose -f docker-compose.yml -f docker-compose.external-db.yml up -d --no-build
+```
+
+Если БД встроенная, не используйте overlay `docker-compose.external-db.yml`; для внешней БД
+на `deb-srv` укажите в `.env` `COMPOSE_FILE=docker-compose.yml:docker-compose.external-db.yml`
+и параметры подключения к PostgreSQL. Домен для HTTPS меняется в `deploy.env`; секреты
+(`JWT_SECRET`, пароли БД) в `deploy.env` не хранятся.
+
 ## 4. Переменные окружения
 
 Файл `.env` не должен попадать в git (он уже исключён `.gitignore`). Основные переменные:
 
 | Переменная | По умолчанию | Назначение |
 |---|---|---|
-| `APP_DOMAIN` | `aanisimov.ru` | Домен для автоматического HTTPS в Caddy (Let's Encrypt) |
+| `APP_DOMAIN` | `aanisimov.ru` | Домен для автоматического HTTPS в Caddy; задаётся в `deploy.env` (env_file сервиса caddy), а не в `.env` |
 | `APP_PORT` | `8080` | Порт приложения на хосте; в compose проброшен только на `127.0.0.1`, публично доступен через Caddy (443) |
 | `APP_ADMIN_PORT` | `8081` | Отдельный порт админки; в compose проброшен только на `127.0.0.1`, не публикуйте его наружу |
 | `APP2_PORT` | `8082` | Порт второго экземпляра (оверлей `scale`) |
@@ -145,8 +175,8 @@ COMPOSE_FILE=docker-compose.yml:docker-compose.external-db.yml
 
 В `docker-compose.yml` уже включён сервис **Caddy** (`webarchi-caddy`), который:
 
-- автоматически получает и продлевает сертификат **Let's Encrypt** для `APP_DOMAIN`
-  (по умолчанию `aanisimov.ru`);
+- автоматически получает и продлевает сертификат **Let's Encrypt** для `APP_DOMAIN`,
+  который берётся из `deploy.env` (env_file сервиса `caddy`);
 - слушает публичные порты `80`/`443` (включая HTTP/3 UDP 443), перенаправляет HTTP на HTTPS
   и проксирует запросы на `app:8080` (включая WebSocket);
 - хранит сертификаты и ACME-аккаунт в Docker-томах `caddy-data` и `caddy-config`, поэтому

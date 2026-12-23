@@ -27,3 +27,6 @@ Thumbs.db
 # local reference copies of Archi distribution/source used to validate .archimate files
 .archi-ref/
 .archi-src/
+
+# local transfer bundles (container images, deployment artifacts)
+artifacts/

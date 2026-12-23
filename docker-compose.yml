@@ -62,8 +62,8 @@ services:
     depends_on:
       app:
         condition: service_healthy
-    environment:
-      APP_DOMAIN: ${APP_DOMAIN:-aanisimov.ru}
+    env_file:
+      - deploy.env
     ports:
       - "80:80"
       - "443:443"
