@@ -43,8 +43,7 @@ services:
       APP_ADMIN_PASSWORD: ${APP_ADMIN_PASSWORD:-}
       APP_ADMIN_DISPLAY_NAME: ${APP_ADMIN_DISPLAY_NAME:-Администратор}
     ports:
-      # Public traffic goes through Caddy (80/443); the app itself is loopback-only.
-      - "127.0.0.1:${APP_PORT:-8080}:8080"
+      # App 8080 stays inside the Docker network; Caddy reaches it as app:8080.
       # Private admin UI/API: loopback only, not exposed through the public reverse proxy.
       - "127.0.0.1:${APP_ADMIN_PORT:-8081}:${APP_ADMIN_PORT:-8081}"
     restart: unless-stopped
@@ -65,9 +64,12 @@ services:
     env_file:
       - deploy.env
     ports:
-      - "80:80"
-      - "443:443"
-      - "443:443/udp"
+      # Caddy listens on 80/443 inside the container (required for ACME).
+      # Host ports 8080/8443 avoid conflicts with control panels on 80/443;
+      # the router must forward WAN TCP 80 -> host 8080 and WAN TCP 443 -> host 8443.
+      - "${CADDY_HTTP_PORT:-8080}:80"
+      - "${CADDY_HTTPS_PORT:-8443}:443"
+      - "${CADDY_HTTPS_PORT:-8443}:443/udp"
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
       - caddy-data:/data
