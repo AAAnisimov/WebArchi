@@ -95,6 +95,7 @@ export function EditorPage() {
   const [currentViewId, setCurrentViewId] = useState<string | null>(null);
   const [selection, setSelection] = useState<string[]>([]);
   const [treeSelection, setTreeSelection] = useState<TreeSelection | null>(null);
+  const [treeReveal, setTreeReveal] = useState<{ id: string; nonce: number } | null>(null);
   const [viewport, setViewport] = useState<Viewport>(DEFAULT_VIEWPORT);
   const [canvasSize, setCanvasSize] = useState<Size>({ w: 1000, h: 700 });
   const [savedEditorViewId, setSavedEditorViewId] = useState<string | null>(null);
@@ -499,6 +500,17 @@ export function EditorPage() {
       return;
     }
     setElementDiagramTargetId(elementId);
+  };
+
+  const handleFindElementInTree = (elementId: string) => {
+    if (!model.elements[elementId]) {
+      notify('Элемент не найден в модели');
+      return;
+    }
+    setSelection([]);
+    setTreeSelection({ kind: 'element', id: elementId });
+    setExplorerTab('elements');
+    setTreeReveal((prev) => ({ id: elementId, nonce: (prev?.nonce ?? 0) + 1 }));
   };
 
   const handleConfirmElementDiagram = (includedTypes: string[]) => {
@@ -1460,6 +1472,7 @@ export function EditorPage() {
             }}
             onDeleteRelationship={handleDeleteRelationship}
             treeSelection={treeSelection}
+            revealElement={treeReveal}
             canEdit={canEdit}
           />
           <Palette
@@ -1529,6 +1542,7 @@ export function EditorPage() {
             canEdit={canEdit}
             onAddElementToView={handleAddElementToView}
             onCreateElementDiagram={handleOpenElementDiagram}
+            onFindInElementTree={handleFindElementInTree}
             onRemoveFromDiagram={handleRemoveFromDiagram}
             onDuplicateSelection={handleDuplicateSelection}
             onDeleteElementFromModel={handleDeleteElementFromModel}

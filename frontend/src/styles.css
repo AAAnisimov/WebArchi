@@ -758,6 +758,20 @@ p {
   color: #1e3a8a;
 }
 
+.tree-item.reveal-flash {
+  animation: tree-reveal-flash 1.8s ease-out;
+}
+
+@keyframes tree-reveal-flash {
+  0%,
+  30% {
+    box-shadow: inset 0 0 0 2px #60a5fa;
+  }
+  100% {
+    box-shadow: inset 0 0 0 0 transparent;
+  }
+}
+
 .tree-item.current {
   background: #eef4ff;
   font-weight: 600;

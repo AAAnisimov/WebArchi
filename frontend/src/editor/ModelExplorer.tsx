@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { elementTypeDef, relationshipTypeDef } from '../model/archimate';
 import type { ModelState } from '../model/state';
 import type { TreeSelection } from './types';
@@ -30,6 +30,7 @@ interface ModelExplorerProps {
   onSelectRelationship: (relationshipId: string) => void;
   onDeleteRelationship: (relationshipId: string) => void;
   treeSelection: TreeSelection | null;
+  revealElement?: { id: string; nonce: number } | null;
   canEdit: boolean;
 }
 
@@ -57,10 +58,61 @@ export function ModelExplorer({
   onSelectRelationship,
   onDeleteRelationship,
   treeSelection,
+  revealElement,
   canEdit,
 }: ModelExplorerProps) {
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
   const [query, setQuery] = useState('');
+  const [flashElementId, setFlashElementId] = useState<string | null>(null);
+  const explorerContentRef = useRef<HTMLDivElement | null>(null);
+  const handledRevealRef = useRef<number | null>(null);
+  const scrolledRevealRef = useRef<number | null>(null);
+  const flashTimerRef = useRef<number | null>(null);
+
+  // Reveal a model element in the elements tree: clear the search filter,
+  // expand its ancestor folders and scroll the row into view.
+  useEffect(() => {
+    if (!revealElement) return;
+    if (handledRevealRef.current === revealElement.nonce) return;
+    handledRevealRef.current = revealElement.nonce;
+    setQuery('');
+    const ancestors: string[] = [];
+    const seen = new Set<string>();
+    let current = model.elements[revealElement.id]?.folderId;
+    while (current && model.folders[current] && !seen.has(current)) {
+      seen.add(current);
+      ancestors.push(current);
+      current = model.folders[current].parentId ?? undefined;
+    }
+    if (ancestors.length > 0) {
+      setCollapsed((prev) => {
+        const next = { ...prev };
+        for (const folderId of ancestors) next[folderId] = false;
+        return next;
+      });
+    }
+  }, [revealElement, model.elements, model.folders]);
+
+  useEffect(() => {
+    if (!revealElement || activeTab !== 'elements') return;
+    if (scrolledRevealRef.current === revealElement.nonce) return;
+    const row = explorerContentRef.current?.querySelector<HTMLElement>(
+      `[data-tree-kind="element"][data-tree-id="${revealElement.id}"]`,
+    );
+    if (!row) return;
+    scrolledRevealRef.current = revealElement.nonce;
+    row.scrollIntoView({ block: 'nearest' });
+    setFlashElementId(revealElement.id);
+    if (flashTimerRef.current !== null) window.clearTimeout(flashTimerRef.current);
+    flashTimerRef.current = window.setTimeout(() => setFlashElementId(null), 1800);
+  }, [revealElement, activeTab, query, collapsed, model.elements, model.folders]);
+
+  useEffect(
+    () => () => {
+      if (flashTimerRef.current !== null) window.clearTimeout(flashTimerRef.current);
+    },
+    [],
+  );
 
   const views = useMemo(
     () => Object.values(model.views).sort((a, b) => a.name.localeCompare(b.name, 'ru')),
@@ -281,7 +333,9 @@ export function ModelExplorer({
       return (
         <div
           key={`element-${id}`}
-          className={`tree-item${selected ? ' selected' : ''}`}
+          className={`tree-item${selected ? ' selected' : ''}${flashElementId === element.id ? ' reveal-flash' : ''}`}
+          data-tree-kind="element"
+          data-tree-id={element.id}
           style={indent(depth)}
           onClick={() => onSelectElement(element.id)}
           onDoubleClick={() => canEdit && onAddElementToView(element.id)}
@@ -527,7 +581,7 @@ export function ModelExplorer({
         )}
       </div>
 
-      <div className="explorer-content">
+      <div className="explorer-content" ref={explorerContentRef}>
         {canEdit && (
           <div className="explorer-actions">
             {activeTab === 'elements' && (

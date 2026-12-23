@@ -60,6 +60,7 @@ interface InspectorProps {
   canEdit: boolean;
   onAddElementToView: (elementId: string) => void;
   onCreateElementDiagram: (elementId: string) => void;
+  onFindInElementTree: (elementId: string) => void;
   onRemoveFromDiagram: () => void;
   onDuplicateSelection: () => void;
   onDeleteElementFromModel: (elementId: string) => void;
@@ -300,6 +301,7 @@ export function Inspector({
   canEdit,
   onAddElementToView,
   onCreateElementDiagram,
+  onFindInElementTree,
   onRemoveFromDiagram,
   onDuplicateSelection,
   onDeleteElementFromModel,
@@ -429,65 +431,78 @@ export function Inspector({
           disabled={!canEdit}
           onChange={(properties) => patchElement(element.id, { properties })}
         />
-        {canEdit && (
+        {(origin === 'node' || canEdit) && (
           <div className="inspector-actions">
-            <button
-              className="btn btn-sm btn-outline"
-              title="Создать диаграмму с элементом и выбранными типами напрямую связанных объектов"
-              onClick={() => onCreateElementDiagram(element.id)}
-            >
-              Диаграмма по элементу
-            </button>
-            {origin === 'node' ? (
-              <>
-                <button className="btn btn-sm btn-outline" onClick={onRemoveFromDiagram}>
-                  Убрать с диаграммы
-                </button>
-                <button
-                  className="btn btn-sm btn-danger-ghost"
-                  onClick={() => {
-                    if (
-                      window.confirm(
-                        `Удалить элемент «${element.name}» из модели со всеми связями и представлениями на диаграммах?`,
-                      )
-                    ) {
-                      onDeleteElementFromModel(element.id);
-                    }
-                  }}
-                >
-                  Удалить из модели
-                </button>
-              </>
-            ) : (
+            {origin === 'node' && (
+              <button
+                className="btn btn-sm btn-outline"
+                title="Найти этот объект в дереве элементов модели"
+                onClick={() => onFindInElementTree(element.id)}
+              >
+                Найти в дереве
+              </button>
+            )}
+            {canEdit && (
               <>
                 <button
                   className="btn btn-sm btn-outline"
-                  disabled={!view || Boolean(nodeId)}
-                  title={
-                    !view
-                      ? 'Сначала создайте или откройте диаграмму'
-                      : nodeId
-                        ? 'Элемент уже есть на текущей диаграмме'
-                        : 'Добавить элемент на текущую диаграмму'
-                  }
-                  onClick={() => onAddElementToView(element.id)}
+                  title="Создать диаграмму с элементом и выбранными типами напрямую связанных объектов"
+                  onClick={() => onCreateElementDiagram(element.id)}
                 >
-                  {nodeId ? 'Уже на диаграмме' : 'Добавить на диаграмму'}
+                  Диаграмма по элементу
                 </button>
-                <button
-                  className="btn btn-sm btn-danger-ghost"
-                  onClick={() => {
-                    if (
-                      window.confirm(
-                        `Удалить элемент «${element.name}» из модели со всеми связями и представлениями на диаграммах?`,
-                      )
-                    ) {
-                      onDeleteElementFromModel(element.id);
-                    }
-                  }}
-                >
-                  Удалить из модели
-                </button>
+                {origin === 'node' ? (
+                  <>
+                    <button className="btn btn-sm btn-outline" onClick={onRemoveFromDiagram}>
+                      Убрать с диаграммы
+                    </button>
+                    <button
+                      className="btn btn-sm btn-danger-ghost"
+                      onClick={() => {
+                        if (
+                          window.confirm(
+                            `Удалить элемент «${element.name}» из модели со всеми связями и представлениями на диаграммах?`,
+                          )
+                        ) {
+                          onDeleteElementFromModel(element.id);
+                        }
+                      }}
+                    >
+                      Удалить из модели
+                    </button>
+                  </>
+                ) : (
+                  <>
+                    <button
+                      className="btn btn-sm btn-outline"
+                      disabled={!view || Boolean(nodeId)}
+                      title={
+                        !view
+                          ? 'Сначала создайте или откройте диаграмму'
+                          : nodeId
+                            ? 'Элемент уже есть на текущей диаграмме'
+                            : 'Добавить элемент на текущую диаграмму'
+                      }
+                      onClick={() => onAddElementToView(element.id)}
+                    >
+                      {nodeId ? 'Уже на диаграмме' : 'Добавить на диаграмму'}
+                    </button>
+                    <button
+                      className="btn btn-sm btn-danger-ghost"
+                      onClick={() => {
+                        if (
+                          window.confirm(
+                            `Удалить элемент «${element.name}» из модели со всеми связями и представлениями на диаграммах?`,
+                          )
+                        ) {
+                          onDeleteElementFromModel(element.id);
+                        }
+                      }}
+                    >
+                      Удалить из модели
+                    </button>
+                  </>
+                )}
               </>
             )}
           </div>
