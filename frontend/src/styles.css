@@ -1263,6 +1263,36 @@ p {
   align-items: flex-start;
 }
 
+/* In the "add member" row the username field must be 10% wider than the role
+   select, but never narrower than 100px. Use a grid so the ratio is exact and
+   the long role select cannot collapse the username input. */
+.add-member:not(.invite-block) .add-member-row {
+  display: grid;
+  grid-template-columns: minmax(100px, 1.1fr) minmax(100px, 1fr) auto;
+  align-items: start;
+}
+
+.add-member:not(.invite-block) .add-member-row .suggest-wrap {
+  width: 100%;
+  min-width: 0;
+}
+
+.add-member:not(.invite-block) .add-member-row > .select {
+  width: 100%;
+  min-width: 0;
+}
+
+@media (max-width: 520px) {
+  .add-member:not(.invite-block) .add-member-row {
+    grid-template-columns: minmax(100px, 1.1fr) minmax(100px, 1fr);
+  }
+
+  .add-member:not(.invite-block) .add-member-row > .btn {
+    grid-column: 1 / -1;
+    justify-self: start;
+  }
+}
+
 .suggest-wrap {
   position: relative;
   flex: 1;
